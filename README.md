@@ -16,7 +16,7 @@ No admin rights, no drivers, no background services, no installer. One ~92 KB ex
 |---|---|
 | One finger slides vertically in the **left outer ~12%** of the touchpad | Brightness up (slide up) / down (slide down) |
 | One finger slides vertically in the **right outer ~12%** of the touchpad | Volume up (slide up) / down (slide down) |
-| One finger lands in the **top ~12%** and swipes left/right | Opens the action picker HUD; slide to highlight a slot, lift to run it |
+| One finger lands in the **top ~18%** and swipes left/right | Opens the action picker HUD; slide to highlight a slot, lift to run it |
 | Two or more fingers anywhere | Ignored — normal Windows gestures keep working |
 
 - A slider starts only after a short vertical move (3% of pad height) that is mostly vertical, so taps, horizontal moves and accidental edge touches do nothing.
@@ -29,7 +29,7 @@ No admin rights, no drivers, no background services, no installer. One ~92 KB ex
 
 ### Top-strip action picker
 
-- Touch down in the **top ~12% of the pad** and swipe **left or right**: once you have moved ~5% of the pad width (mostly horizontally) a dark four-slot HUD slides in at the **bottom center of the screen, at the same height as the native Windows volume OSD**. The highlight follows your finger across the pad (left third → right edge), and **lifting your finger runs the highlighted action**.
+- Touch down in the **top ~18% of the pad** and swipe **left or right**: once you have moved ~5% of the pad width (mostly horizontally) a dark four-slot HUD slides in at the **bottom center of the screen, at the same height as the native Windows volume OSD**. The highlight follows your finger across the pad (left third → right edge), and **lifting your finger runs the highlighted action**.
 - Just touching or moving vertically in the strip does nothing; lifting before the swipe opens the HUD does nothing. In the top corners the strip takes priority over the edge sliders.
 - The picker is **cancelled without running anything** by a second finger, a different contact, dropping the finger well below the strip, or if touch frames stop arriving for ~6 seconds (watchdog). The remaining contact is ignored until you lift your finger, so nothing else starts mid-gesture.
 - While the picker is open the pointer is held in place, exactly like a slider gesture. After the HUD closes, the chosen action runs on a background worker so touch input is never stalled; actions that need feedback (mic/speaker mute) show a short status pill in the same spot.
@@ -116,7 +116,7 @@ Logs: `%LOCALAPPDATA%\SideSlide\logs\SideSlide.log` (rotated at 512 KB).
 - **Brightness** uses WMI (`root\WMI`, `WmiMonitorBrightnessMethods.WmiSetBrightness`) for built-in/laptop panels and falls back to
   **DDC/CI** (`dxva2.dll`) for monitors without WMI. Writes are coalesced on a worker thread (one hardware write per short
   burst, with backoff on failure) so slow hardware never blocks gesture input, and the thread sleeps indefinitely when idle.
-- **Pure gesture state machines** (`GestureEngine`, `TopActionEngine`) are UI-free and covered by unit tests (31 + 55 assertions); the picker shares the same allocation-free touch path, runs no timer while its HUD is idle on screen, and executes actions only after lift. Idle cost is unchanged: no polling, no idle timers.
+- **Pure gesture state machines** (`GestureEngine`, `TopActionEngine`) are UI-free and covered by unit tests (31 + 58 assertions); the picker shares the same allocation-free touch path, runs no timer while its HUD is idle on screen, and executes actions only after lift. Idle cost is unchanged: no polling, no idle timers.
 
 ## Requirements
 
@@ -142,13 +142,14 @@ What the checks cover:
 - `tests\GestureEngineTests.cs` — 31 assertions for edge zones, activation thresholds, diagonal/horizontal bias,
   inward drift, multi-finger cancellation/suppression, id swaps, reset, boundaries, direction, sensitivity, and
   adaptive fine control (slow slides use the 0.4x gain, fast slides keep full sensitivity, off by default).
-- `tests\TopActionEngineTests.cs` — 55 assertions for the top-strip picker: opening threshold and horizontal bias,
+- `tests\TopActionEngineTests.cs` — 58 assertions for the top-strip picker: opening threshold and horizontal bias,
   vertical moves and taps doing nothing, absolute four-slot mapping with hysteresis, lift-to-commit, second finger /
   id swap / downward drift / timeout cancellation with suppression until release, band boundary and edge starts.
-- `tests\IntegrationProbe.cs` (`-Probe`) — 11 assertions: feeds synthetic touch frames through the real
+- `tests\IntegrationProbe.cs` (`-Probe`) — 14 assertions: feeds synthetic touch frames through the real
   `GestureController` → `BrightnessController`/`VolumeController` → OSD, verifies the actual system values change by the
   expected amount, the OSD becomes visible, the original values are restored, and mute-at-zero mutes at 0%, unmutes when
-  sliding up from 0%, leaves a separately set mute alone above 0%, and restores the original volume and mute state.
+  sliding up from 0%, leaves a separately set mute alone above 0%, and restores the original volume and mute state; also
+  checks that a touch below the top strip does not block a later top-strip swipe from the same contact id.
 - Additional harnesses (not committed; run during development) covered the settings dialog with the four picker slots,
   picker HUD placement and rendering at 150% DPI, cursor pin/cancel/timeout/reset wiring, end-to-end commit → worker →
   toast, speaker mute, and the injected key chords.

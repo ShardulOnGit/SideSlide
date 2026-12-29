@@ -217,14 +217,16 @@ namespace SideSlide.Tests
         private static void TestDropCancelsOpen()
         {
             FakeSink sink = new FakeSink();
-            TopActionEngine engine = new TopActionEngine(new TopActionSettings(), sink);
+            TopActionSettings settings = new TopActionSettings();
+            TopActionEngine engine = new TopActionEngine(settings, sink);
+            double dropLimit = settings.BandHeight + settings.CancelDrop;
 
             Feed(engine, C(1, 0.50, 0.05));
             Feed(engine, C(1, 0.60, 0.05)); // open:2
             Feed(engine, C(1, 0.60, 0.25)); // vertical drift within tolerance
             Check("drop: small downward drift keeps picker open", engine.IsOpen && sink.Events.Count == 1,
                 string.Join(",", sink.Events.ToArray()));
-            Feed(engine, C(1, 0.60, 0.305)); // past band + cancel drop
+            Feed(engine, C(1, 0.60, dropLimit + 0.03)); // past band + cancel drop
             CheckEvents("drop: large downward drift cancels", sink, "open:2", "cancel");
             Check("drop: suppressed until release", engine.OwnsGesture && !engine.IsOpen, "owns=" + engine.OwnsGesture);
             Lift(engine);
@@ -234,10 +236,12 @@ namespace SideSlide.Tests
         private static void TestCandidateDriftBeyondBand()
         {
             FakeSink sink = new FakeSink();
-            TopActionEngine engine = new TopActionEngine(new TopActionSettings(), sink);
+            TopActionSettings settings = new TopActionSettings();
+            TopActionEngine engine = new TopActionEngine(settings, sink);
+            double dropLimit = settings.BandHeight + settings.CancelDrop;
 
             Feed(engine, C(1, 0.50, 0.05));
-            Feed(engine, C(1, 0.52, 0.32)); // slides down without swiping horizontally
+            Feed(engine, C(1, 0.52, dropLimit + 0.02)); // slides down without swiping horizontally
             Check("drop: candidate drift far below band gives no events", sink.Events.Count == 0, string.Join(",", sink.Events.ToArray()));
             Check("drop: candidate drift stays suppressed until release", engine.OwnsGesture, "owns=" + engine.OwnsGesture);
             Feed(engine, C(1, 0.52, 0.05));
@@ -250,18 +254,41 @@ namespace SideSlide.Tests
         private static void TestBandBoundary()
         {
             FakeSink sink = new FakeSink();
-            TopActionEngine engine = new TopActionEngine(new TopActionSettings(), sink);
+            TopActionSettings settings = new TopActionSettings();
+            TopActionEngine engine = new TopActionEngine(settings, sink);
+            double band = settings.BandHeight;
 
-            Feed(engine, C(1, 0.50, 0.121)); // just below the top 12%
+            Feed(engine, C(1, 0.50, band + 0.01)); // just below the top band
             Check("band: touch below the band is ignored", !engine.OwnsGesture && sink.Events.Count == 0, "owns=" + engine.OwnsGesture);
             Feed(engine, C(1, 0.60, 0.05)); // moves up into the band mid-touch
             Feed(engine, C(1, 0.70, 0.05));
             Check("band: a touch that started outside never becomes a picker", sink.Events.Count == 0, string.Join(",", sink.Events.ToArray()));
 
-            Feed(engine, C(2, 0.50, 0.12)); // exactly on the boundary counts
-            Feed(engine, C(2, 0.60, 0.12));
+            Feed(engine, C(2, 0.50, band)); // exactly on the boundary counts
+            Feed(engine, C(2, 0.60, band));
             CheckEvents("band: y == band height starts a candidate that opens", sink, "open:2");
             Lift(engine);
+        }
+
+        private static void TestSameContactIdAfterLift()
+        {
+            FakeSink sink = new FakeSink();
+            TopActionSettings settings = new TopActionSettings();
+            TopActionEngine engine = new TopActionEngine(settings, sink);
+            double belowBand = settings.BandHeight + 0.05;
+
+            // Many Precision Touchpads always report contact id 0 for a single finger.
+            Feed(engine, C(0, 0.50, belowBand)); // lands below the strip
+            Feed(engine, C(0, 0.60, belowBand)); // horizontal movement outside the strip
+            Check("band: movement below the band is ignored", !engine.OwnsGesture && sink.Events.Count == 0,
+                "owns=" + engine.OwnsGesture + " events=" + string.Join(",", sink.Events.ToArray()));
+            Lift(engine);
+
+            Feed(engine, C(0, 0.50, 0.05)); // fresh touch in the strip with the same id
+            Feed(engine, C(0, 0.60, 0.05));
+            CheckEvents("band: same contact id opens after the earlier touch lifted", sink, "open:2");
+            Lift(engine);
+            CheckEvents("band: lift commits and returns to idle", sink, "open:2", "commit:2");
         }
 
         private static void TestMultiTouchFromIdle()
@@ -341,6 +368,7 @@ namespace SideSlide.Tests
             TestDropCancelsOpen();
             TestCandidateDriftBeyondBand();
             TestBandBoundary();
+            TestSameContactIdAfterLift();
             TestMultiTouchFromIdle();
             TestRightEdgeStart();
             TestResetBehavior();

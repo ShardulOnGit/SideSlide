@@ -17,7 +17,7 @@ namespace SideSlide
         public int SlotCount = 4;
 
         /// <summary>Fraction of pad height at the very top that belongs to the picker strip.</summary>
-        public double BandHeight = 0.12;
+        public double BandHeight = 0.18;
 
         /// <summary>Horizontal travel (fraction of pad width) before the picker HUD opens.</summary>
         public double OpenDistance = 0.05;

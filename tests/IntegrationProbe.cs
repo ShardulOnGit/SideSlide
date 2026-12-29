@@ -176,6 +176,25 @@ namespace SideSlide
                 string.Format("got {0:0.000} muted={1}, want {2:0.000} muted={3}",
                     volume.Value, volume.Muted, initialV, initialMuted));
 
+            // ---- top-strip picker routing (real touchpads report contact id 0 for one finger) ----
+            // A touch that starts below the strip must not latch the picker against the next touch.
+            for (int i = 0; i < 4; i++) config.SetTopAction(i, QuickActions.None);
+            config.TopActionsEnabled = true;
+            double band = new TopActionSettings().BandHeight;
+            controller.OnFrame(new TouchContact[] { new TouchContact(0, 0.50, band + 0.05) }, 1);
+            controller.OnFrame(new TouchContact[] { new TouchContact(0, 0.56, band + 0.05) }, 1);
+            controller.OnFrame(new TouchContact[0], 0);
+            Application.DoEvents();
+            Check("picker routing: touch below the top strip stays silent", !osd.IsPickerOpen, "picker opened below band");
+            controller.OnFrame(new TouchContact[] { new TouchContact(0, 0.50, 0.05) }, 1);
+            controller.OnFrame(new TouchContact[] { new TouchContact(0, 0.60, 0.05) }, 1);
+            Application.DoEvents();
+            Check("picker routing: same contact id opens the picker after a below-band touch", osd.IsPickerOpen,
+                "picker did not open");
+            controller.OnFrame(new TouchContact[0], 0); // commit slot None: closes silently
+            Application.DoEvents();
+            Check("picker routing: lift closes the picker", !osd.IsPickerOpen, "picker still open");
+
             controller.Reset();
             osd.Dispose();
             volume.Dispose();

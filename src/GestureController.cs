@@ -72,9 +72,18 @@ namespace SideSlide
                 // The top strip owns a touch from the moment a single finger lands in it, and
                 // the picker's own suppression wins until the pad is fully released. Frames are
                 // offered to it only while no edge slider is already tracking the contact.
+                // Fully-released frames are always offered too: the edge slider engine may still
+                // be holding the contact as a candidate on that same frame, and the picker needs
+                // the release to clear its own per-contact state for the next touch.
                 if (_config.Enabled && _config.TopActionsEnabled)
                 {
-                    if (_top.OwnsGesture || (!_engine.IsActive && !_engine.HasCandidate))
+                    if (count <= 0)
+                    {
+                        bool pickerOwned = _top.OwnsGesture;
+                        _top.Process(frame, 0);
+                        if (pickerOwned) return;
+                    }
+                    else if (_top.OwnsGesture || (!_engine.IsActive && !_engine.HasCandidate))
                     {
                         _top.Process(frame, count);
                         if (_top.OwnsGesture) return;
@@ -348,6 +357,7 @@ namespace SideSlide
                         };
                         _pickerKeys = keys;
                         osd.ShowPicker(keys, index);
+                        Log.Info("Action picker opened, slot=" + index);
                         break;
                     }
                     case PickerOpSelect:
@@ -356,6 +366,7 @@ namespace SideSlide
                     case PickerOpCancel:
                         _pickerKeys = null;
                         osd.ClosePicker();
+                        Log.Info("Action picker cancelled");
                         break;
                     case PickerOpCommit:
                     {
@@ -365,6 +376,7 @@ namespace SideSlide
                         string key = null;
                         if (keys != null && index >= 0 && index < keys.Length) key = keys[index];
                         key = QuickActions.Normalize(key, QuickActions.None);
+                        Log.Info("Action picker committed, slot=" + index + " action=" + key);
                         if (key == QuickActions.None) return;
                         // Never run key chords or COM calls on the UI thread.
                         ThreadPool.QueueUserWorkItem(RunQuickAction, key);
