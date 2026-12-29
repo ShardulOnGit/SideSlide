@@ -1,12 +1,64 @@
 # SideSlide
 
-A tiny Windows tray app that turns the **left and right edges of your Precision Touchpad into sliders** and the **top strip into a quick-action picker**:
+**Touchpad edge sliders for brightness and volume, plus a 5-slot quick-action picker — one tiny, portable tray app for Windows 10 and Windows 11.**
+
+[![Version](https://img.shields.io/badge/version-1.3.0-2ea44f)](#top-strip-action-picker)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6)](#requirements)
+[![.NET Framework](https://img.shields.io/badge/.NET%20Framework-4.x-512BD4)](#requirements)
+[![Size](https://img.shields.io/badge/size-~92%20KB-lightgrey)](#why-it-is-lightweight-and-reliable)
+[![License](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
+
+SideSlide is a free, open-source Windows tray app that turns a **Precision Touchpad** into dedicated brightness and volume controls and a quick-action launcher:
 
 - **Left touchpad edge**: slide one finger up/down → **screen brightness**
 - **Right touchpad edge**: slide one finger up/down → **volume**
-- **Top strip**: swipe one finger left/right → **action HUD**; lift your finger to run the highlighted action
+- **Top strip**: swipe one finger left/right → **five-action picker**; lift your finger to run the highlighted action
 
-No admin rights, no drivers, no background services, no installer. One ~92 KB executable.
+No admin rights, no drivers, no background services, no installer, no network access. Just one ~92 KB `SideSlide.exe`.
+
+![SideSlide five-slot touchpad action picker HUD showing Mute mic, Screenshot, Copy, Paste, Select all](assets/picker-hud.png)
+
+*The top-strip action picker (actual HUD render at 150% DPI): Mute mic · Screenshot · Copy · Paste · Select all.*
+
+## Key facts
+
+| | |
+|---|---|
+| **What it is** | Touchpad brightness and volume sliders plus a 5-slot quick-action picker in a Windows system-tray app |
+| **Works on** | Windows 10 and Windows 11 laptops with a Precision Touchpad |
+| **Gestures** | One finger only: left edge = brightness, right edge = volume, top strip = action picker (two or more fingers are ignored) |
+| **Download** | [`SideSlide.exe`](https://github.com/ShardulOnGit/SideSlide/releases/latest) — portable, no installer |
+| **Requirements** | Built-in .NET Framework 4.x; nothing else to install |
+| **Footprint** | One ~92 KB `.exe`, no admin, no drivers, no idle polling, fully offline |
+| **Configurable** | Sensitivity, edge width, start distance, OSD position/duration, five picker actions, auto-start |
+| **License** | MIT |
+
+## Quick start
+
+1. Download [`SideSlide.exe`](https://github.com/ShardulOnGit/SideSlide/releases/latest) from the latest release.
+2. Double-click it — it starts in the system tray; no installer or admin prompt appears.
+3. Slide one finger:
+   - up/down on the **left edge** of the touchpad → brightness
+   - up/down on the **right edge** → volume
+   - left/right across the **top strip** → action picker; lift to run the highlighted action
+4. Right-click the tray icon for **Settings...**, **Reload settings file**, or **Exit**.
+
+On first run SideSlide enables per-user auto-start and shows a one-time tray tip. See [Run and auto-start](#run-and-auto-start) for details.
+
+## Contents
+
+- [Quick start](#quick-start)
+- [How to use](#how-to-use)
+- [Top-strip action picker](#top-strip-action-picker)
+- [Run and auto-start](#run-and-auto-start)
+- [Configuration](#configuration)
+- [Why it is lightweight and reliable](#why-it-is-lightweight-and-reliable)
+- [Requirements](#requirements)
+- [Build and test](#build-and-test)
+- [Project layout](#project-layout)
+- [Notes and limits](#notes-and-limits)
+- [FAQ](#faq)
+- [License](#license)
 
 ---
 
@@ -58,7 +110,7 @@ Right-click the **tray icon** to change:
 
 ## Run and auto-start
 
-1. Start `dist\SideSlide.exe` (double-click).
+1. Download `SideSlide.exe` from the [latest release](https://github.com/ShardulOnGit/SideSlide/releases/latest) (or build it yourself with `build.ps1`, which writes `dist\SideSlide.exe`), then double-click it.
 2. On first run the app **enables auto-start automatically** via `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
    (`"<path>\SideSlide.exe" --background`) and shows a one-time tray tip.
 3. After that it starts silently at every sign-in — no clicks or prompts.
@@ -200,6 +252,29 @@ SideSlide\
 - "Mute mic" acts on the current default capture device at the moment you run it, so switching microphones in Windows needs no restart. If no capture device is present it shows "Microphone unavailable" and changes nothing.
 - The picker uses the same passive-touch model as the sliders: the pointer is pinned while the HUD is open and released on lift/cancel, with the 6-second watchdog as a safety net. Multi-touch sequences are left to Windows.
 - DDC/CI support varies by monitor and connection (some monitors disable DDC/CI by default in their OSD).
+
+## FAQ
+
+**How do I control volume or brightness from my laptop touchpad?**
+Run SideSlide on any Windows 10/11 laptop with a Precision Touchpad. Slide one finger vertically along the right edge of the pad to change volume and along the left edge to change brightness. A gesture starts only after a short vertical move, so taps and horizontal swipes do nothing.
+
+**Does SideSlide work with any touchpad?**
+It requires a Precision Touchpad (HID usage page `0x0D`, usage `0x05`). Most modern Windows laptops expose one. Older PS/2 or vendor touchpads that do not expose a Precision Touchpad collection are not supported; the app logs this and keeps looking for a compatible device.
+
+**Does it need admin rights, drivers, or an installer?**
+No. SideSlide is a single portable `.exe` that uses built-in Windows APIs (Raw Input, Core Audio, WMI/DDC-CI). Auto-start is a per-user `HKCU\...\Run` entry; nothing is installed system-wide.
+
+**Does it work on Windows 10 and Windows 11?**
+Yes. Volume gestures show the native Windows volume OSD; brightness gestures show a pixel-matched Windows 11-style OSD whose position and duration are configurable.
+
+**Will it interfere with normal touchpad gestures?**
+No. Two or more fingers are always ignored, so multi-finger gestures like pinch-to-zoom and three-finger swipes keep working, and single-finger movement outside the edge strips and top band is left to Windows. While a SideSlide gesture is active the pointer is held still (this can be turned off in Settings).
+
+**Is SideSlide free, and does it collect data?**
+Yes, it is free and open source under the MIT license. It runs fully offline: no accounts, no telemetry, no network calls. Settings and logs stay in `%LOCALAPPDATA%\SideSlide`.
+
+**How do I uninstall it?**
+Run `uninstall.ps1` from the repository, or choose **Exit** from the tray menu and delete the folder containing `SideSlide.exe`. `uninstall.ps1` stops the app, removes the per-user auto-start entry, and deletes settings and logs.
 
 ## License
 
