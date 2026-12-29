@@ -48,6 +48,7 @@ namespace SideSlide
             GestureController controller = new GestureController(config, settings, volume, brightness, osd);
 
             double initialV = volume.Value;
+            bool initialMuted = volume.Muted;
             double initialB = brightness.Value;
             double dB = initialB <= 0.70 ? 0.16 : -0.16;
             double dV = initialV <= 0.70 ? 0.06 : -0.06;
@@ -144,6 +145,36 @@ namespace SideSlide
                 string.Format("got {0:0.000}, want {1:0.000}", restoredB, initialB));
             Check("volume restored to original", Math.Abs(restoredV - initialV) <= 0.012,
                 string.Format("got {0:0.000}, want {1:0.000}", restoredV, initialV));
+
+            // ---- mute-at-zero behaviour on the volume controller ----
+            volume.MuteAtZero = true;
+            double muteDelta;
+            volume.Adjust(-1.0, out muteDelta);
+            volume.Refresh();
+            Check("mute at zero: 0% mutes the device", volume.Value <= 0.001 && volume.Muted,
+                string.Format("value={0:0.000} muted={1}", volume.Value, volume.Muted));
+            volume.Adjust(0.05, out muteDelta);
+            volume.Refresh();
+            Check("mute at zero: sliding up unmutes", volume.Value > 0.001 && !volume.Muted,
+                string.Format("value={0:0.000} muted={1}", volume.Value, volume.Muted));
+
+            // A mute set elsewhere (not from zero) must not be undone by a slide at > 0%.
+            volume.SetMuted(true);
+            volume.Refresh();
+            volume.Adjust(0.02, out muteDelta);
+            volume.Refresh();
+            Check("mute at zero: slide above 0 keeps a separate mute", volume.Value > 0.001 && volume.Muted,
+                string.Format("value={0:0.000} muted={1}", volume.Value, volume.Muted));
+
+            // Put the audio endpoint back exactly as it was before the probe ran.
+            volume.Adjust(initialV - volume.Value, out muteDelta);
+            volume.SetMuted(initialMuted);
+            volume.MuteAtZero = false;
+            volume.Refresh();
+            Check("mute at zero: original volume and mute restored",
+                Math.Abs(volume.Value - initialV) <= 0.012 && volume.Muted == initialMuted,
+                string.Format("got {0:0.000} muted={1}, want {2:0.000} muted={3}",
+                    volume.Value, volume.Muted, initialV, initialMuted));
 
             controller.Reset();
             osd.Dispose();

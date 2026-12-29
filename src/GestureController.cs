@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.Threading;
 using System.Windows.Forms;
@@ -22,6 +23,7 @@ namespace SideSlide
         private readonly VolumeController _volume;
         private readonly BrightnessController _brightness;
         private readonly Control _ui; // OSD form, used only for BeginInvoke from this thread
+        private readonly Stopwatch _clock = Stopwatch.StartNew();
 
         private ActiveControl _active;
         private bool _pinning;
@@ -46,7 +48,8 @@ namespace SideSlide
         /// <summary>Entry point for each touchpad frame (reader thread).</summary>
         public void OnFrame(TouchContact[] frame, int count)
         {
-            _engine.Process(frame, count);
+            // High-resolution monotonic clock so adaptive fine control sees steady finger speeds.
+            _engine.Process(frame, count, _clock.Elapsed.TotalMilliseconds);
         }
 
         /// <summary>Abort any in-progress gesture (e.g. on reload or shutdown).</summary>
@@ -88,6 +91,9 @@ namespace SideSlide
             }
             else
             {
+                // Start from the device's actual level in case it was changed elsewhere
+                // (keyboard keys, Windows UI) since the last gesture. Core Audio reads are cheap.
+                _volume.Refresh();
                 // Volume feedback uses the genuine Windows 11 OSD instead of our own.
                 _volume.ShowNativeOsd();
             }

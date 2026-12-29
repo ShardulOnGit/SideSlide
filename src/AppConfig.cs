@@ -16,6 +16,10 @@ namespace SideSlide
         public double Sensitivity = 1.0;
         public double EdgeWidth = 0.12;
         public double ActivationDistance = 0.03;
+        public bool AdaptiveFine = true;
+        public bool MuteAtZero = true;
+        public bool OsdAtTop = false;
+        public int OsdDurationMs = 1300;
 
         public static AppConfig Load()
         {
@@ -46,6 +50,10 @@ namespace SideSlide
                             case "sensitivity": c.Sensitivity = Clamp(ParseDouble(val, c.Sensitivity), 0.2, 3.0); break;
                             case "edge_width": c.EdgeWidth = Clamp(ParseDouble(val, c.EdgeWidth), 0.05, 0.25); break;
                             case "activation_distance": c.ActivationDistance = Clamp(ParseDouble(val, c.ActivationDistance), 0.01, 0.08); break;
+                            case "adaptive_fine": c.AdaptiveFine = ParseBool(val, c.AdaptiveFine); break;
+                            case "mute_at_zero": c.MuteAtZero = ParseBool(val, c.MuteAtZero); break;
+                            case "osd_position": c.OsdAtTop = ParseOsdPosition(val, c.OsdAtTop); break;
+                            case "osd_duration_ms": c.OsdDurationMs = ClampInt(ParseInt(val, c.OsdDurationMs), 400, 5000); break;
                         }
                     }
                 }
@@ -84,6 +92,10 @@ namespace SideSlide
                 sb.AppendLine("sensitivity=" + Sensitivity.ToString("0.###", CultureInfo.InvariantCulture));
                 sb.AppendLine("edge_width=" + EdgeWidth.ToString("0.###", CultureInfo.InvariantCulture));
                 sb.AppendLine("activation_distance=" + ActivationDistance.ToString("0.###", CultureInfo.InvariantCulture));
+                sb.AppendLine("adaptive_fine=" + BoolText(AdaptiveFine));
+                sb.AppendLine("mute_at_zero=" + BoolText(MuteAtZero));
+                sb.AppendLine("osd_position=" + (OsdAtTop ? "top" : "bottom"));
+                sb.AppendLine("osd_duration_ms=" + OsdDurationMs);
                 sb.AppendLine("tip_shown=" + BoolText(TipShown));
                 File.WriteAllText(AppPaths.SettingsFile, sb.ToString(), new UTF8Encoding(false));
             }
@@ -104,6 +116,10 @@ namespace SideSlide
             Sensitivity = other.Sensitivity;
             EdgeWidth = other.EdgeWidth;
             ActivationDistance = other.ActivationDistance;
+            AdaptiveFine = other.AdaptiveFine;
+            MuteAtZero = other.MuteAtZero;
+            OsdAtTop = other.OsdAtTop;
+            OsdDurationMs = other.OsdDurationMs;
         }
 
         private static bool ParseBool(string s, bool fallback)
@@ -125,6 +141,26 @@ namespace SideSlide
             if (v < min) return min;
             if (v > max) return max;
             return v;
+        }
+
+        private static int ParseInt(string s, int fallback)
+        {
+            int v;
+            return int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out v) ? v : fallback;
+        }
+
+        private static int ClampInt(int v, int min, int max)
+        {
+            if (v < min) return min;
+            if (v > max) return max;
+            return v;
+        }
+
+        private static bool ParseOsdPosition(string s, bool fallback)
+        {
+            if (string.Equals(s, "top", StringComparison.OrdinalIgnoreCase)) return true;
+            if (string.Equals(s, "bottom", StringComparison.OrdinalIgnoreCase)) return false;
+            return fallback;
         }
 
         private static string BoolText(bool b) { return b ? "true" : "false"; }

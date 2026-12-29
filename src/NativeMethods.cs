@@ -52,6 +52,34 @@ namespace SideSlide
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool SetProcessDpiAwarenessContext(IntPtr value);
 
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForSystem();
+
+        /// <summary>System DPI scale factor (1.0 at 96 DPI, 1.5 at 150%, 2.0 at 200%).</summary>
+        internal static float GetSystemDpiScale()
+        {
+            try
+            {
+                uint dpi = GetDpiForSystem();
+                if (dpi >= 72u && dpi <= 480u) return dpi / 96f;
+            }
+            catch
+            {
+            }
+            try
+            {
+                using (System.Drawing.Graphics g = System.Drawing.Graphics.FromHwnd(IntPtr.Zero))
+                {
+                    float dpi = g.DpiX;
+                    if (dpi >= 72f && dpi <= 480f) return dpi / 96f;
+                }
+            }
+            catch
+            {
+            }
+            return 1f;
+        }
+
         internal static void EnableDpiAwareness()
         {
             try

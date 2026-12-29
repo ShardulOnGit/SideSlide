@@ -32,6 +32,24 @@ namespace SideSlide
 
         /// <summary>Value change (0..1) per full pad height of finger travel. Negative inverts direction.</summary>
         public double Sensitivity = 1.0;
+
+        /// <summary>
+        /// When true, slow finger movement gives finer changes (multiplied by FineGain) while
+        /// fast movement keeps full sensitivity. Off by default so pure delta math stays exact.
+        /// </summary>
+        public bool AdaptiveFine = false;
+
+        /// <summary>Gain used while the finger moves slowly (0..1).</summary>
+        public double FineGain = 0.4;
+
+        /// <summary>Smoothed finger speed (pad heights per second) at or below which FineGain applies.</summary>
+        public double FineSpeedLow = 0.35;
+
+        /// <summary>Smoothed finger speed (pad heights per second) at or above which full gain applies.</summary>
+        public double FineSpeedHigh = 1.20;
+
+        /// <summary>Time constant, in milliseconds, for smoothing the measured finger speed.</summary>
+        public double FineSmoothingMs = 90.0;
     }
 
     /// <summary>
@@ -59,6 +77,13 @@ namespace SideSlide
 
         private bool _suppressed;
 
+        // Smoothed vertical finger speed, used only when AdaptiveFine is enabled.
+        private bool _hasSample;
+        private int _sampleId = -1;
+        private double _sampleY;
+        private double _sampleTime;
+        private double _smoothSpeed;
+
         public GestureEngine(GestureSettings settings, IGestureSink sink)
         {
             if (settings == null) throw new ArgumentNullException("settings");
@@ -76,15 +101,26 @@ namespace SideSlide
         {
             EndActive();
             ClearCandidate();
+            ResetSpeedTracking();
             _suppressed = true;
         }
 
         public void Process(TouchContact[] frame, int count)
         {
+            Process(frame, count, Environment.TickCount);
+        }
+
+        /// <summary>
+        /// Processes one touch frame. <paramref name="nowMs"/> is a monotonic timestamp in
+        /// milliseconds (the same clock for every call) used for adaptive fine-control speed.
+        /// </summary>
+        public void Process(TouchContact[] frame, int count, double nowMs)
+        {
             if (frame == null || count <= 0)
             {
                 EndActive();
                 ClearCandidate();
+                ResetSpeedTracking();
                 _suppressed = false;
                 return;
             }
@@ -94,6 +130,7 @@ namespace SideSlide
                 // Multi-finger input belongs to the OS (scroll, zoom, gestures), never our slider.
                 EndActive();
                 ClearCandidate();
+                ResetSpeedTracking();
                 _suppressed = true;
                 return;
             }
@@ -102,7 +139,13 @@ namespace SideSlide
 
             // After a cancelled/multi-finger interaction, ignore the remaining finger(s)
             // until the pad is completely released.
-            if (_suppressed) return;
+            if (_suppressed)
+            {
+                ResetSpeedTracking();
+                return;
+            }
+
+            UpdateSpeed(c, nowMs);
 
             if (_active)
             {
@@ -112,6 +155,7 @@ namespace SideSlide
                     {
                         EndActive();
                         ClearCandidate();
+                        ResetSpeedTracking();
                         _suppressed = true;
                         return;
                     }
@@ -120,7 +164,8 @@ namespace SideSlide
                     _prevY = c.Y;
                     if (deltaUp != 0.0)
                     {
-                        _sink.OnSliderDelta(_side, deltaUp * _settings.Sensitivity);
+                        double gain = _settings.AdaptiveFine ? CurrentFineGain() : 1.0;
+                        _sink.OnSliderDelta(_side, deltaUp * _settings.Sensitivity * gain);
                     }
                     return;
                 }
@@ -129,6 +174,7 @@ namespace SideSlide
                 // End the slider and ignore everything until the pad is fully released.
                 EndActive();
                 ClearCandidate();
+                ResetSpeedTracking();
                 _suppressed = true;
                 return;
             }
@@ -171,6 +217,50 @@ namespace SideSlide
                 // and do not hijack this contact later if it turns vertical.
                 _candidateFailed = true;
             }
+        }
+
+        private void ResetSpeedTracking()
+        {
+            _hasSample = false;
+            _sampleId = -1;
+            _sampleY = 0.0;
+            _sampleTime = 0.0;
+            _smoothSpeed = 0.0;
+        }
+
+        private void UpdateSpeed(TouchContact c, double nowMs)
+        {
+            if (!_hasSample || c.Id != _sampleId)
+            {
+                _hasSample = true;
+                _sampleId = c.Id;
+                _sampleY = c.Y;
+                _sampleTime = nowMs;
+                _smoothSpeed = 0.0;
+                return;
+            }
+
+            double dt = nowMs - _sampleTime;
+            if (dt <= 0.0) return; // duplicate/sub-millisecond report: wait for a real interval
+
+            double dy = Math.Abs(c.Y - _sampleY);
+            double speed = dy / (dt / 1000.0); // pad heights per second
+            double tau = _settings.FineSmoothingMs > 1.0 ? _settings.FineSmoothingMs : 90.0;
+            double alpha = 1.0 - Math.Exp(-dt / tau);
+            _smoothSpeed += (speed - _smoothSpeed) * alpha;
+            _sampleY = c.Y;
+            _sampleTime = nowMs;
+        }
+
+        private double CurrentFineGain()
+        {
+            double low = _settings.FineSpeedLow;
+            double high = _settings.FineSpeedHigh;
+            double t = high > low ? (_smoothSpeed - low) / (high - low) : 1.0;
+            if (t <= 0.0) return _settings.FineGain;
+            if (t >= 1.0) return 1.0;
+            t = t * t * (3.0 - 2.0 * t); // smoothstep
+            return _settings.FineGain + (1.0 - _settings.FineGain) * t;
         }
 
         private PadSide HitSide(double x)

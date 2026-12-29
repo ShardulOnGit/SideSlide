@@ -44,6 +44,7 @@ namespace SideSlide
         private int _lastRestartTick;
         private int _readerStartedTick;
         private int _lastTrimTick;
+        private bool _settingsOpen;
         private bool _disposed;
 
         public TrayContext(AppConfig config, VolumeController volume, BrightnessController brightness, OsdForm osd,
@@ -59,6 +60,9 @@ namespace SideSlide
             _settings.Sensitivity = _config.Sensitivity;
             _settings.EdgeWidth = _config.EdgeWidth;
             _settings.ActivationDistance = _config.ActivationDistance;
+            _settings.AdaptiveFine = _config.AdaptiveFine;
+            _volume.MuteAtZero = _config.MuteAtZero;
+            _osd.Configure(_config.OsdAtTop, _config.OsdDurationMs);
 
             _controller = new GestureController(_config, _settings, _volume, _brightness, _osd);
 
@@ -89,8 +93,9 @@ namespace SideSlide
 
             _miAutoStart = new ToolStripMenuItem("Start with Windows (sign-in)", null, OnToggleAutoStart);
 
-            _menu.Items.Add(_miEnabled);
+            _menu.Items.Add(new ToolStripMenuItem("Settings...", null, OnOpenSettingsDialog));
             _menu.Items.Add(new ToolStripSeparator());
+            _menu.Items.Add(_miEnabled);
             _menu.Items.Add(_miSwap);
             _menu.Items.Add(_miInvert);
             _menu.Items.Add(_miPin);
@@ -292,6 +297,58 @@ namespace SideSlide
             }
         }
 
+        private void OnOpenSettingsDialog(object sender, EventArgs e)
+        {
+            if (_settingsOpen) return;
+            _settingsOpen = true;
+            try
+            {
+                using (SettingsForm dialog = new SettingsForm(_config, _osd, _brightness.Value))
+                {
+                    if (dialog.ShowDialog() == DialogResult.OK)
+                    {
+                        bool autoStartWas = false;
+                        try { autoStartWas = AutoStart.IsEnabled(); }
+                        catch (Exception) { }
+
+                        dialog.ApplyTo(_config);
+                        _config.Save();
+                        ApplySettings();
+                        SyncMenu();
+                        _controller.Reset();
+
+                        if (dialog.StartWithWindows != autoStartWas)
+                        {
+                            if (!AutoStart.SetEnabled(dialog.StartWithWindows, _exePath))
+                            {
+                                try
+                                {
+                                    MessageBox.Show(
+                                        "SideSlide could not update the Windows auto-start setting.\r\n" +
+                                        "The other settings were saved. See the log for details.",
+                                        "SideSlide", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                                }
+                                catch (Exception)
+                                {
+                                }
+                            }
+                            SyncMenu();
+                        }
+                        Log.Info("Settings saved from settings window");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Settings window failed", ex);
+            }
+            finally
+            {
+                _settingsOpen = false;
+                try { _osd.Configure(_config.OsdAtTop, _config.OsdDurationMs); } catch (Exception) { }
+            }
+        }
+
         private void OnOpenSettings(object sender, EventArgs e)
         {
             try
@@ -333,11 +390,13 @@ namespace SideSlide
                 "- Slide up to increase, slide down to decrease.\r\n" +
                 "- A slide starts only after a short vertical move inside the outer edge zone.\r\n" +
                 "- Two or more fingers are left untouched for normal Windows touchpad gestures.\r\n" +
+                "- Slow slides give finer steps (adaptive fine control); quick slides stay fast.\r\n" +
+                "- Sliding volume to 0% mutes the device; sliding back up unmutes.\r\n" +
                 "- While sliding, the pointer is held in place (can be turned off in the menu).\r\n\r\n" +
                 "Settings: " + AppPaths.SettingsFile + "\r\n" +
                 "Auto-start: " + (AutoStart.IsEnabled() ? "enabled (starts silently at sign-in)" : "disabled") + "\r\n" +
                 "Log: " + AppPaths.LogFile + "\r\n\r\n" +
-                "Right-click the tray icon to change the side assignment, direction, sensitivity or auto-start.";
+                "Right-click the tray icon and choose Settings... to change all options.";
             MessageBox.Show(text, "SideSlide", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
@@ -346,6 +405,9 @@ namespace SideSlide
             _settings.Sensitivity = _config.Sensitivity;
             _settings.EdgeWidth = _config.EdgeWidth;
             _settings.ActivationDistance = _config.ActivationDistance;
+            _settings.AdaptiveFine = _config.AdaptiveFine;
+            _volume.MuteAtZero = _config.MuteAtZero;
+            _osd.Configure(_config.OsdAtTop, _config.OsdDurationMs);
         }
 
         private void SyncMenu()

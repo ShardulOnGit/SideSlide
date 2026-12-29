@@ -33,7 +33,9 @@ namespace SideSlide
         private const float IconCenterX = 22f;
         private const float IconSize = 16f;
 
-        private const int HoldMs = 1300;
+        public const int DefaultHoldMs = 1300;
+        public const int MinHoldMs = 400;
+        public const int MaxHoldMs = 5000;
         private const int FadeInMs = 140;
         private const int FadeOutMs = 170;
         private const int SlideDistance = 22; // in 96-DPI units
@@ -49,10 +51,12 @@ namespace SideSlide
         private string _title = "";
         private double _value;
         private float _visibility;
-        private float _slide; // 0 = fully below final position, 1 = at final position
+        private float _slide; // 0 = offset away from the resting edge, 1 = at final position
         private int _animStartTick;
         private int _lastUpdateTick;
         private bool _shownOnce;
+        private bool _atTop;
+        private int _holdMs = DefaultHoldMs;
         private Bitmap _surface; // reused between animation frames to avoid per-frame allocations
 
         public OsdForm()
@@ -122,6 +126,28 @@ namespace SideSlide
         {
         }
 
+        /// <summary>Where the pill sits on the primary screen and how long it stays visible.</summary>
+        public void Configure(bool atTop, int holdMs)
+        {
+            _atTop = atTop;
+            if (holdMs < MinHoldMs) holdMs = MinHoldMs;
+            if (holdMs > MaxHoldMs) holdMs = MaxHoldMs;
+            _holdMs = holdMs;
+        }
+
+        public bool AtTop { get { return _atTop; } }
+        public int HoldMs { get { return _holdMs; } }
+
+        /// <summary>
+        /// Shows a preview with the supplied options. They stay in effect for the preview's
+        /// hold and fade-out; TrayContext re-applies the saved config when the dialog closes.
+        /// </summary>
+        public void ShowPreview(string title, double value, Color accent, bool atTop, int holdMs)
+        {
+            Configure(atTop, holdMs);
+            ShowLevel(title, value, accent);
+        }
+
         public void ShowLevel(string title, double value, Color accent)
         {
             if (IsDisposed) return;
@@ -179,9 +205,9 @@ namespace SideSlide
             int sinceUpdate = unchecked(now - _lastUpdateTick);
             if (sinceUpdate < 0) sinceUpdate = 0;
 
-            if (sinceUpdate >= HoldMs)
+            if (sinceUpdate >= _holdMs)
             {
-                float tOut = (sinceUpdate - HoldMs) / (float)FadeOutMs;
+                float tOut = (sinceUpdate - _holdMs) / (float)FadeOutMs;
                 if (tOut >= 1f)
                 {
                     HideNow();
@@ -217,10 +243,12 @@ namespace SideSlide
             if (width < 8 || height < 8) return;
 
             Rectangle area = Screen.PrimaryScreen.WorkingArea;
+            int gap = (int)Math.Round(14f * _scale);
             int finalX = area.Left + (area.Width - width) / 2;
-            int finalY = area.Bottom - height - (int)Math.Round(14f * _scale);
+            int finalY = _atTop ? area.Top + gap : area.Bottom - height - gap;
+            int slideDir = _atTop ? -1 : 1; // top: slides down into place, bottom: slides up
             int x = finalX;
-            int y = finalY + (int)Math.Round((1f - _slide) * SlideDistance * _scale);
+            int y = finalY + slideDir * (int)Math.Round((1f - _slide) * SlideDistance * _scale);
 
             if (_surface == null || _surface.Width != width || _surface.Height != height)
             {

@@ -26,6 +26,7 @@ namespace SideSlide
         private IAudioEndpointVolume _endpoint;
         private double _value = 0.5;
         private bool _muted;
+        private bool _muteAtZero;
         private bool _disposed;
         private int _osdTick;
         private int _restoreBusy;
@@ -73,6 +74,16 @@ namespace SideSlide
         }
 
         /// <summary>
+        /// When true, sliding volume down to 0 mutes the device and sliding it back up
+        /// (above 0) unmutes it. Off by default so other callers get plain level changes.
+        /// </summary>
+        public bool MuteAtZero
+        {
+            get { lock (_gate) { return _muteAtZero; } }
+            set { lock (_gate) { _muteAtZero = value; } }
+        }
+
+        /// <summary>
         /// Changes volume by a normalized delta (e.g. 0.05 = +5%) and returns the new level.
         /// </summary>
         public bool Adjust(double delta, out double newValue)
@@ -101,8 +112,69 @@ namespace SideSlide
                         return false;
                     }
                 }
+
+                if (_muteAtZero)
+                {
+                    // Reaching 0% mutes the device (so the OSD shows the muted speaker icon);
+                    // sliding back up from 0% unmutes it again. A mute the user set elsewhere
+                    // while the level is above 0% is left alone.
+                    bool atZero = target <= 0.0005;
+                    bool cameFromZero = _value <= 0.0005;
+                    bool wantMute = atZero;
+                    bool wantUnmute = !atZero && cameFromZero;
+
+                    if ((wantMute && !_muted) || (wantUnmute && _muted))
+                    {
+                        bool newMute = wantMute;
+                        int mhr = ep.SetMute(newMute, ref ctx);
+                        if (mhr < 0)
+                        {
+                            ReleaseEndpoint();
+                            ep = EnsureEndpoint();
+                            if (ep != null) mhr = ep.SetMute(newMute, ref ctx);
+                        }
+                        // Any non-negative HRESULT is success (S_OK, or S_FALSE when nothing changed).
+                        if (mhr >= 0)
+                        {
+                            _muted = newMute;
+                        }
+                        else
+                        {
+                            Log.Warn("VolumeController: SetMute failed hr=0x" + mhr.ToString("X8"));
+                        }
+                    }
+                }
+
                 _value = target;
                 newValue = target;
+                return true;
+            }
+        }
+
+        /// <summary>Sets the mute state explicitly and returns whether it succeeded.</summary>
+        public bool SetMuted(bool muted)
+        {
+            lock (_gate)
+            {
+                if (_disposed) return false;
+                IAudioEndpointVolume ep = EnsureEndpoint();
+                if (ep == null) return false;
+
+                Guid ctx = Guid.Empty;
+                int hr = ep.SetMute(muted, ref ctx);
+                if (hr < 0)
+                {
+                    ReleaseEndpoint();
+                    ep = EnsureEndpoint();
+                    if (ep == null) return false;
+                    hr = ep.SetMute(muted, ref ctx);
+                }
+                if (hr < 0)
+                {
+                    Log.Warn("VolumeController: SetMute failed hr=0x" + hr.ToString("X8"));
+                    return false;
+                }
+                _muted = muted;
                 return true;
             }
         }

@@ -27,6 +27,17 @@ namespace SideSlide.Tests
             engine.Process(contacts, contacts.Length);
         }
 
+        private static void FeedAt(GestureEngine engine, double nowMs, params TouchContact[] contacts)
+        {
+            engine.Process(contacts, contacts.Length, nowMs);
+        }
+
+        private static double LastDelta(FakeSink sink)
+        {
+            string ev = sink.Events[sink.Events.Count - 1];
+            return double.Parse(ev.Substring(ev.LastIndexOf(':') + 1), System.Globalization.CultureInfo.InvariantCulture);
+        }
+
         private static void Check(string name, bool condition, string detail)
         {
             if (condition)
@@ -231,6 +242,65 @@ namespace SideSlide.Tests
             Check("short tap: candidate cleared", !engine.HasCandidate, "candidate remains");
         }
 
+        private static void TestAdaptiveFineControl()
+        {
+            // Both runs cross the activation distance with the same finger speed (0.5 pad/s
+            // over 6 frames), then continue at different speeds and compare the last step.
+            GestureSettings slowSettings = new GestureSettings();
+            slowSettings.AdaptiveFine = true;
+            FakeSink slowSink = new FakeSink();
+            GestureEngine slow = new GestureEngine(slowSettings, slowSink);
+            double t = 0;
+            double y = 0.60;
+            FeedAt(slow, t, C(1, 0.05, y));
+            for (int i = 0; i < 6; i++)
+            {
+                t += 10;
+                y -= 0.005;
+                FeedAt(slow, t, C(1, 0.05, y));
+            }
+            Check("adaptive: slow gesture activates", slow.IsActive && slow.ActiveSide == PadSide.Left, "active=" + slow.IsActive);
+            slowSink.Clear();
+            for (int i = 0; i < 30; i++)
+            {
+                t += 10;
+                y -= 0.002; // 0.2 pad/s: below FineSpeedLow, so full fine gain applies
+                FeedAt(slow, t, C(1, 0.05, y));
+            }
+            double slowDelta = LastDelta(slowSink);
+            Check("adaptive: slow slide uses fine gain (0.4x)", Math.Abs(slowDelta - 0.0008) <= 0.00011,
+                "slow delta=" + slowDelta.ToString("0.#####"));
+            FeedAt(slow, t + 10);
+
+            GestureSettings fastSettings = new GestureSettings();
+            fastSettings.AdaptiveFine = true;
+            FakeSink fastSink = new FakeSink();
+            GestureEngine fast = new GestureEngine(fastSettings, fastSink);
+            t = 0;
+            y = 0.60;
+            FeedAt(fast, t, C(1, 0.05, y));
+            for (int i = 0; i < 6; i++)
+            {
+                t += 10;
+                y -= 0.005;
+                FeedAt(fast, t, C(1, 0.05, y));
+            }
+            fastSink.Clear();
+            for (int i = 0; i < 10; i++)
+            {
+                t += 10;
+                y -= 0.02; // 2.0 pad/s: above FineSpeedHigh, so full sensitivity applies
+                FeedAt(fast, t, C(1, 0.05, y));
+            }
+            double fastDelta = LastDelta(fastSink);
+            Check("adaptive: fast slide keeps full sensitivity", Math.Abs(fastDelta - 0.02) <= 0.001,
+                "fast delta=" + fastDelta.ToString("0.#####"));
+            FeedAt(fast, t + 10);
+
+            Check("adaptive: fine control is off by default", !new GestureSettings().AdaptiveFine,
+                "AdaptiveFine defaulted to true");
+        }
+
         private static int Main()
         {
             TestLeftEdgeActivationAndUpDelta();
@@ -246,6 +316,7 @@ namespace SideSlide.Tests
             TestBoundaryEdges();
             TestDownwardDecrease();
             TestShortTapDoesNotActivate();
+            TestAdaptiveFineControl();
 
             Console.WriteLine();
             Console.WriteLine("Passed: " + _passed + "  Failed: " + _failed);
