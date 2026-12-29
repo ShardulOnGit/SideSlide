@@ -43,7 +43,8 @@ namespace SideSlide
         private int _restartAttempts;
         private int _lastRestartTick;
         private int _readerStartedTick;
-        private int _lastTrimTick;
+        private int _startedTick;
+        private bool _startupTrimDone;
         private bool _settingsOpen;
         private bool _disposed;
 
@@ -147,7 +148,9 @@ namespace SideSlide
                      ", brightnessAvailable=" + _brightness.Available + " (" + _brightness.BackendName + ")");
 
             // ---- Watchdog: revive the touchpad reader if its thread ever dies ----
-            _lastTrimTick = Environment.TickCount;
+            // A 2 s heartbeat is negligible. It also releases a stale cursor clip as a safety
+            // net. A single trim shortly after startup drops the launch working set.
+            _startedTick = Environment.TickCount;
             _watchdog = new Timer();
             _watchdog.Interval = 2000;
             _watchdog.Tick += OnWatchdogTick;
@@ -289,6 +292,7 @@ namespace SideSlide
                 ApplySettings();
                 SyncMenu();
                 _controller.Reset();
+                _brightness.Refresh();
                 Log.Info("Settings reloaded from file");
             }
             catch (Exception ex)
@@ -303,6 +307,7 @@ namespace SideSlide
             _settingsOpen = true;
             try
             {
+                _brightness.Refresh();
                 using (SettingsForm dialog = new SettingsForm(_config, _osd, _brightness.Value))
                 {
                     if (dialog.ShowDialog() == DialogResult.OK)
@@ -431,13 +436,16 @@ namespace SideSlide
             if (_disposed) return;
             int now = Environment.TickCount;
 
-            // Keep the idle footprint tiny: while no OSD is on screen, let Windows page out
-            // the working set every ~20 s. Pages fault back in on the next gesture.
-            if (!_osd.Visible && unchecked(now - _lastTrimTick) >= 20000)
+            // One-time working-set trim after startup (and after any first-run tip is gone).
+            // Windows manages memory from then on; no periodic trimming.
+            if (!_startupTrimDone && !_osd.Visible && unchecked(now - _startedTick) >= 10000)
             {
-                _lastTrimTick = now;
-                NativeMethods.TrimWorkingSet();
+                _startupTrimDone = true;
+                NativeMethods.TrimWorkingSetOnce();
             }
+
+            // Never leave the pointer confined to a 1x1 clip if touch frames stop arriving.
+            _controller.ReleasePinIfStale(6000);
 
             if (_reader.IsAlive)
             {
@@ -480,7 +488,7 @@ namespace SideSlide
                 }
                 try { _tray.Visible = false; _tray.Dispose(); } catch { }
                 try { _controller.Reset(); } catch { }
-                try { _reader.Stop(); } catch { }
+                try { _reader.Dispose(); } catch { }
                 try { _volume.Dispose(); } catch { }
                 try { _brightness.Dispose(); } catch { }
                 try { _osd.Close(); _osd.Dispose(); } catch { }

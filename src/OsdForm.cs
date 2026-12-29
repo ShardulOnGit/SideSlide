@@ -57,7 +57,9 @@ namespace SideSlide
         private bool _shownOnce;
         private bool _atTop;
         private int _holdMs = DefaultHoldMs;
-        private Bitmap _surface; // reused between animation frames to avoid per-frame allocations
+        private Bitmap _surface; // content bitmap, redrawn only when the shown value changes
+        private IntPtr _hBitmap; // GDI copy of _surface for UpdateLayeredWindow, reused across animation frames
+        private bool _hasContent;
 
         public OsdForm()
         {
@@ -87,7 +89,9 @@ namespace SideSlide
             _numberFont = new Font("Segoe UI", 15.5f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
 
             _timer = new Timer();
-            _timer.Interval = 15;
+            // ~33 fps is smooth for the short slide/fade and halves layered-window updates
+            // compared with 60+ fps, keeping the OSD light on the compositor and battery.
+            _timer.Interval = 30;
             _timer.Tick += OnAnimTick;
         }
 
@@ -153,8 +157,13 @@ namespace SideSlide
             if (IsDisposed) return;
             if (value < 0.0) value = 0.0;
             if (value > 1.0) value = 1.0;
-            _title = title ?? "";
-            _value = value;
+            string nextTitle = title ?? "";
+            if (!_hasContent || _value != value || !string.Equals(_title, nextTitle, StringComparison.Ordinal))
+            {
+                _title = nextTitle;
+                _value = value;
+                RenderContent();
+            }
 
             int now = Environment.TickCount;
             _lastUpdateTick = now;
@@ -179,7 +188,7 @@ namespace SideSlide
             }
 
             StepAnimation(now);
-            RenderFrame();
+            PresentFrame();
         }
 
         private void OnAnimTick(object sender, EventArgs e)
@@ -190,7 +199,7 @@ namespace SideSlide
                 StepAnimation(now);
                 if (Visible)
                 {
-                    RenderFrame();
+                    PresentFrame();
                 }
             }
             catch (Exception ex)
@@ -231,27 +240,35 @@ namespace SideSlide
             _timer.Stop();
             _visibility = 0f;
             _slide = 0f;
+            ReleaseContentBitmap();
+            _hasContent = false;
             if (Visible) Hide();
         }
 
-        private void RenderFrame()
+        private void ReleaseContentBitmap()
         {
-            if (!Visible) return;
+            if (_hBitmap != IntPtr.Zero)
+            {
+                IntPtr old = _hBitmap;
+                _hBitmap = IntPtr.Zero;
+                try { NativeMethods.DeleteObject(old); } catch { }
+            }
+        }
 
+        /// <summary>
+        /// Redraws the pill content (icon, bar, number) and caches it as a GDI bitmap.
+        /// Animation frames only move/blend this cached bitmap, so no GDI+ drawing or
+        /// bitmap allocation happens per frame.
+        /// </summary>
+        private void RenderContent()
+        {
             int width = (int)Math.Round(BaseWidth * _scale);
             int height = (int)Math.Round(BaseHeight * _scale);
             if (width < 8 || height < 8) return;
 
-            Rectangle area = Screen.PrimaryScreen.WorkingArea;
-            int gap = (int)Math.Round(14f * _scale);
-            int finalX = area.Left + (area.Width - width) / 2;
-            int finalY = _atTop ? area.Top + gap : area.Bottom - height - gap;
-            int slideDir = _atTop ? -1 : 1; // top: slides down into place, bottom: slides up
-            int x = finalX;
-            int y = finalY + slideDir * (int)Math.Round((1f - _slide) * SlideDistance * _scale);
-
             if (_surface == null || _surface.Width != width || _surface.Height != height)
             {
+                ReleaseContentBitmap();
                 if (_surface != null) _surface.Dispose();
                 _surface = new Bitmap(width, height, PixelFormat.Format32bppPArgb);
             }
@@ -265,18 +282,37 @@ namespace SideSlide
                 DrawContent(g, width, height);
             }
 
+            ReleaseContentBitmap();
+            _hBitmap = _surface.GetHbitmap(Color.FromArgb(0, 0, 0, 0));
+            _hasContent = _hBitmap != IntPtr.Zero;
+        }
+
+        private void PresentFrame()
+        {
+            if (!Visible || _hBitmap == IntPtr.Zero) return;
+
+            int width = (int)Math.Round(BaseWidth * _scale);
+            int height = (int)Math.Round(BaseHeight * _scale);
+            if (width < 8 || height < 8) return;
+
+            Rectangle area = Screen.PrimaryScreen.WorkingArea;
+            int gap = (int)Math.Round(14f * _scale);
+            int finalX = area.Left + (area.Width - width) / 2;
+            int finalY = _atTop ? area.Top + gap : area.Bottom - height - gap;
+            int slideDir = _atTop ? -1 : 1; // top: slides down into place, bottom: slides up
+            int x = finalX;
+            int y = finalY + slideDir * (int)Math.Round((1f - _slide) * SlideDistance * _scale);
+
             byte alpha = (byte)Math.Round(255f * (_visibility < 0f ? 0f : (_visibility > 1f ? 1f : _visibility)));
             if (alpha == 0) return;
 
             IntPtr screenDc = NativeMethods.GetDC(IntPtr.Zero);
             if (screenDc == IntPtr.Zero) return;
             IntPtr memDc = NativeMethods.CreateCompatibleDC(screenDc);
-            IntPtr hBmp = IntPtr.Zero;
             IntPtr oldObj = IntPtr.Zero;
             try
             {
-                hBmp = _surface.GetHbitmap(Color.FromArgb(0, 0, 0, 0));
-                oldObj = NativeMethods.SelectObject(memDc, hBmp);
+                oldObj = NativeMethods.SelectObject(memDc, _hBitmap);
 
                 NativeMethods.POINT dst = new NativeMethods.POINT();
                 dst.X = x;
@@ -296,7 +332,6 @@ namespace SideSlide
             finally
             {
                 if (oldObj != IntPtr.Zero) NativeMethods.SelectObject(memDc, oldObj);
-                if (hBmp != IntPtr.Zero) NativeMethods.DeleteObject(hBmp);
                 if (memDc != IntPtr.Zero) NativeMethods.DeleteDC(memDc);
                 NativeMethods.ReleaseDC(IntPtr.Zero, screenDc);
             }
@@ -436,6 +471,8 @@ namespace SideSlide
             {
                 try { _timer.Stop(); _timer.Dispose(); } catch { }
                 try { _numberFont.Dispose(); } catch { }
+                ReleaseContentBitmap();
+                _hasContent = false;
                 try { if (_surface != null) _surface.Dispose(); } catch { }
                 _surface = null;
             }

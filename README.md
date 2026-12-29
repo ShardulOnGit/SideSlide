@@ -79,13 +79,21 @@ Logs: `%LOCALAPPDATA%\SideSlide\logs\SideSlide.log` (rotated at 512 KB).
 - **Raw input, driver-free**: reads Precision Touchpad HID reports through the built-in Win32 Raw Input API and `hid.dll`
   (`HidP_GetValueCaps`, `HidP_GetUsageValue`, `HidP_GetUsages`). No hooks, no filter drivers, no admin, no installer.
 - **Dedicated reader thread**: a message-only window/STA thread handles `WM_INPUT`; the UI thread only paints the OSD.
-- **Watchdog**: a UI timer checks every 2 seconds and automatically restarts the reader thread if it ever dies (with back-off).
+  The raw-input buffer is pinned once and the report, contact list and snapshot buffers are reused, so handling a touch
+  frame allocates no memory and creates no GC pressure at the touchpad report rate.
+- **Zero idle background work**: the brightness worker blocks with no timeout and no polling (no periodic WMI/DDC queries),
+  the OSD timer runs only while the pill is on screen, and the 2-second watchdog is the only idle heartbeat. The launch
+  working set is released once shortly after startup; there is no recurring forced trimming, so Windows never sees
+  page-out/page-in churn while you use the mouse or play games.
+- **Below-normal priority**: the tray process lowers its own CPU priority at startup, so touchpad work can never compete
+  with the foreground app, mouse input or games.
 - **Single instance** via a per-session mutex, so auto-start + manual launch never double-handle slides.
 - **Logging + guarded entry points**: every thread entry point and event handler is wrapped; errors go to the log instead of crashing.
 - **Volume** uses Core Audio (`IAudioEndpointVolume.SetMasterVolumeLevelScalar`), immediately, re-acquiring the endpoint if the default device changes. Before each volume slide it re-reads the device's actual level and mute state so changes made with keyboard keys or the Windows UI are picked up. For mute-at-zero it toggles `SetMute` only when the state actually needs to change. For the native OSD it rate-limits the injected volume key and uses a worker thread that restores the exact volume and mute state twice (≈20 ms and ≈105 ms later), so the shell's own key step can never leak through.
-- **Per-pixel alpha OSD**: the brightness pill is a layered window (`UpdateLayeredWindow`, `WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`) drawn at the real monitor DPI, so rounded corners, icons and text stay crisp at 125–200% scaling. The app opts into DPI awareness at startup.
+- **Per-pixel alpha OSD**: the brightness pill is a layered window (`UpdateLayeredWindow`, `WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`) drawn at the real monitor DPI, so rounded corners, icons and text stay crisp at 125–200% scaling. The app opts into DPI awareness at startup. The pill's content is drawn once per value change and cached as a GDI bitmap; the animation only moves/blends that cached bitmap at ~33 fps, so no GDI+ drawing or bitmap allocation happens per frame.
 - **Brightness** uses WMI (`root\WMI`, `WmiMonitorBrightnessMethods.WmiSetBrightness`) for built-in/laptop panels and falls back to
-  **DDC/CI** (`dxva2.dll`) for monitors without WMI. Writes are coalesced on a worker thread so slow hardware never blocks gesture input.
+  **DDC/CI** (`dxva2.dll`) for monitors without WMI. Writes are coalesced on a worker thread (one hardware write per short
+  burst, with backoff on failure) so slow hardware never blocks gesture input, and the thread sleeps indefinitely when idle.
 - **Pure gesture state machine** (`GestureEngine`) is UI-free and covered by unit tests (31 assertions), including adaptive fine control at slow vs. fast finger speeds using deterministic timestamps.
 
 ## Requirements
@@ -130,7 +138,7 @@ SideSlide\
     TrayContext.cs          tray icon, menu, watchdog, first-run auto-start, cleanup
     TouchpadReader.cs       Raw Input + hid.dll Precision Touchpad reader thread
     GestureEngine.cs        pure edge-slider gesture state machine
-    GestureController.cs    wires gestures to controllers, cursor pinning, OSD updates
+    GestureController.cs    wires gestures to controllers, cursor clipping pin, OSD updates
     VolumeController.cs     Core Audio master volume COM interop
     BrightnessController.cs WMI brightness + DDC/CI fallback, coalesced worker
     OsdForm.cs              no-activation Win11-style layered OSD (per-pixel alpha, DPI-aware, top/bottom, configurable hold)
@@ -139,7 +147,7 @@ SideSlide\
     AutoStart.cs            per-user Run key management
     Log.cs / AppPaths       logging and paths
     TouchContact.cs         normalized contact struct
-    NativeMethods.cs        Win32 P/Invoke: cursor, DPI, layered windows, keybd_event, working set
+    NativeMethods.cs        Win32 P/Invoke: cursor/clip, DPI, layered windows, keybd_event, one-time working set trim
     AssemblyInfo.cs         version/title metadata
   tests\
     GestureEngineTests.cs   unit tests
@@ -149,7 +157,8 @@ SideSlide\
 ## Notes and limits
 
 - Precision Touchpad only (HID usage page `0x0D`, usage `0x05`). Older PS/2/Synaptics "legacy" touchpads that do not expose a PTP collection are not detected; the app logs this and keeps retrying in the background.
-- The gesture is passive: the touchpad still reports normal pointer motion to Windows, so the cursor is pinned back into place after each report rather than blocked. Turning off "Pin cursor while sliding" lets the cursor move normally.
+- The gesture is passive: the touchpad still reports normal pointer motion to Windows, so while a slider is active the pointer is confined to a 1×1 clip rectangle at its start position (no per-frame `SetCursorPos` calls) and released the moment the finger lifts or the gesture is cancelled. If touch frames stop arriving for 6 seconds mid-gesture, the watchdog releases the clip automatically. Turning off "Pin cursor while sliding" lets the cursor move normally.
+- Brightness is read from the panel once at startup and when Settings is opened or reloaded; changes made with hardware brightness keys while SideSlide is running are picked up there (or after a restart), not continuously polled.
 - Touchpad gestures like three-finger swipe and pinch are intentionally left alone.
 - Adaptive fine control reacts to finger speed: very slow slides (under ~0.35 pad-heights per second) use the fine gain, medium speeds blend smoothly, and fast slides (over ~1.2 pad-heights per second) use full sensitivity.
 - The OSD position and duration settings apply to the SideSlide brightness pill; the native Windows volume OSD stays wherever Windows places it.

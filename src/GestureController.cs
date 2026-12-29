@@ -28,6 +28,7 @@ namespace SideSlide
         private ActiveControl _active;
         private bool _pinning;
         private NativeMethods.POINT _pinned;
+        private int _lastPinTick;
 
         // Latest pending OSD state, published with a single-flight BeginInvoke.
         private int _showPending;
@@ -48,14 +49,29 @@ namespace SideSlide
         /// <summary>Entry point for each touchpad frame (reader thread).</summary>
         public void OnFrame(TouchContact[] frame, int count)
         {
+            if (_pinning) _lastPinTick = Environment.TickCount;
             // High-resolution monotonic clock so adaptive fine control sees steady finger speeds.
             _engine.Process(frame, count, _clock.Elapsed.TotalMilliseconds);
+        }
+
+        /// <summary>
+        /// Safety net for the cursor clip: if touch frames stop arriving while the pointer is
+        /// pinned (e.g. a lost finger-up report or a touchpad that stopped reporting), release
+        /// the clip so the mouse can never stay confined to a 1x1 point. Called by the watchdog.
+        /// </summary>
+        public void ReleasePinIfStale(int maxAgeMs)
+        {
+            if (!_pinning) return;
+            if (unchecked(Environment.TickCount - _lastPinTick) < maxAgeMs) return;
+            Log.Warn("GestureController: cursor pin timed out, releasing clip");
+            EndPin();
+            _active = ActiveControl.None;
         }
 
         /// <summary>Abort any in-progress gesture (e.g. on reload or shutdown).</summary>
         public void Reset()
         {
-            _pinning = false;
+            EndPin();
             _active = ActiveControl.None;
             _engine.Reset();
         }
@@ -63,7 +79,7 @@ namespace SideSlide
         public void OnSliderStarted(PadSide side)
         {
             _active = ActiveControl.None;
-            _pinning = false;
+            EndPin();
 
             if (!_config.Enabled) return;
 
@@ -83,7 +99,15 @@ namespace SideSlide
             }
 
             if (_config.PinCursor && NativeMethods.GetCursorPos(out _pinned))
-                _pinning = true;
+            {
+                NativeMethods.RECT clip = new NativeMethods.RECT();
+                clip.Left = _pinned.X;
+                clip.Top = _pinned.Y;
+                clip.Right = _pinned.X + 1;
+                clip.Bottom = _pinned.Y + 1;
+                _pinning = NativeMethods.ClipCursor(ref clip);
+                if (_pinning) _lastPinTick = Environment.TickCount;
+            }
 
             if (_active == ActiveControl.Brightness)
             {
@@ -114,12 +138,10 @@ namespace SideSlide
 
             if (!ok)
             {
+                EndPin();
                 _active = ActiveControl.None;
                 return;
             }
-
-            if (_pinning)
-                NativeMethods.SetCursorPos(_pinned.X, _pinned.Y);
 
             if (_active == ActiveControl.Volume)
             {
@@ -133,12 +155,15 @@ namespace SideSlide
 
         public void OnSliderEnded(PadSide side)
         {
-            if (_pinning)
-            {
-                NativeMethods.SetCursorPos(_pinned.X, _pinned.Y);
-                _pinning = false;
-            }
+            EndPin();
             _active = ActiveControl.None;
+        }
+
+        private void EndPin()
+        {
+            if (!_pinning) return;
+            _pinning = false;
+            NativeMethods.ReleaseCursorClip();
         }
 
         private void QueueShow(ActiveControl control, double value)

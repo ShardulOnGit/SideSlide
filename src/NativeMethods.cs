@@ -19,6 +19,15 @@ namespace SideSlide
             public int cy;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct RECT
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
         [StructLayout(LayoutKind.Sequential, Pack = 1)]
         internal struct BLENDFUNCTION
         {
@@ -35,6 +44,22 @@ namespace SideSlide
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool SetCursorPos(int x, int y);
+
+        // Confines the pointer to a rectangle. While a slider is active this pins the cursor
+        // without synthesizing mouse movement on every touch frame (SetCursorPos per frame made
+        // the pointer jitter and added input traffic).
+        [DllImport("user32.dll", SetLastError = true, EntryPoint = "ClipCursor")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool ClipCursor(ref RECT rect);
+
+        [DllImport("user32.dll", SetLastError = true, EntryPoint = "ClipCursor")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool ClipCursorNone(IntPtr rect);
+
+        internal static void ReleaseCursorClip()
+        {
+            try { ClipCursorNone(IntPtr.Zero); } catch { }
+        }
 
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -93,6 +118,22 @@ namespace SideSlide
             try { SetProcessDPIAware(); } catch { }
         }
 
+        [DllImport("psapi.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool EmptyWorkingSet(IntPtr hProcess);
+
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr GetCurrentProcess();
+
+        /// <summary>
+        /// Releases our startup working set once so the idle tray process stays tiny. Never
+        /// called periodically: repeated trims only cause page-out/page-in churn.
+        /// </summary>
+        internal static void TrimWorkingSetOnce()
+        {
+            try { EmptyWorkingSet(GetCurrentProcess()); } catch { }
+        }
+
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref POINT pptDst, ref SIZE psize,
@@ -118,17 +159,5 @@ namespace SideSlide
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool DeleteObject(IntPtr hObject);
 
-        [DllImport("psapi.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool EmptyWorkingSet(IntPtr hProcess);
-
-        [DllImport("kernel32.dll")]
-        private static extern IntPtr GetCurrentProcess();
-
-        /// <summary>Asks Windows to page out our idle working set (keeps memory use tiny between gestures).</summary>
-        internal static void TrimWorkingSet()
-        {
-            try { EmptyWorkingSet(GetCurrentProcess()); } catch { }
-        }
     }
 }

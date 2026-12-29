@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
@@ -18,6 +19,9 @@ namespace SideSlide
 
             Log.Init();
             NativeMethods.EnableDpiAwareness();
+            // Stay below normal priority so the background tray helper can never compete with
+            // the foreground app, mouse input or games.
+            try { Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
             string version = Assembly.GetExecutingAssembly().GetName().Version.ToString();
             Log.Info("SideSlide " + version + " starting, args=[" + string.Join(" ", args) + "]");
 

@@ -34,7 +34,10 @@ namespace SideSlide
         private const int HidpSuccess = 0x00110000;
         private static readonly IntPtr HwndMessage = new IntPtr(-3);
 
-        /// <summary>Receives one normalized contact frame per HID report. count may be 0 (all fingers lifted).</summary>
+        /// <summary>
+        /// Receives one normalized contact frame per HID report. count may be 0 (all fingers lifted).
+        /// The frame array is reused for the next report, so the handler must not retain it.
+        /// </summary>
         public Action<TouchContact[], int> FrameHandler;
 
         private readonly object _sync = new object();
@@ -45,8 +48,20 @@ namespace SideSlide
 
         private readonly Dictionary<IntPtr, DeviceInfo> _devices = new Dictionary<IntPtr, DeviceInfo>();
         private readonly byte[] _buffer = new byte[8192];
+        private readonly GCHandle _bufferPin;
+        private readonly IntPtr _bufferPtr;
+        private int _bufferReleased;
         private readonly List<TouchContact> _frame = new List<TouchContact>(8);
         private readonly ushort[] _usages = new ushort[32];
+        // Scratch buffers reused for every report so handling a touch frame allocates nothing.
+        private readonly byte[] _report = new byte[1024];
+        private TouchContact[] _snapshot = new TouchContact[32];
+
+        public TouchpadReader()
+        {
+            _bufferPin = GCHandle.Alloc(_buffer, GCHandleType.Pinned);
+            _bufferPtr = _bufferPin.AddrOfPinnedObject();
+        }
 
         public bool IsAlive
         {
@@ -94,7 +109,12 @@ namespace SideSlide
             }
         }
 
-        public void Dispose() { Stop(); }
+        public void Dispose()
+        {
+            Stop();
+            if (Interlocked.Exchange(ref _bufferReleased, 1) == 0 && _bufferPin.IsAllocated)
+                _bufferPin.Free();
+        }
 
         private void Pump()
         {
@@ -197,61 +217,55 @@ namespace SideSlide
         private void OnInput(IntPtr lParam)
         {
             uint size = (uint)_buffer.Length;
-            GCHandle pin = GCHandle.Alloc(_buffer, GCHandleType.Pinned);
-            try
+            uint got = GetRawInputData(lParam, RID_INPUT, _bufferPtr, ref size, (uint)Marshal.SizeOf(typeof(RAWINPUTHEADER)));
+            if (got == unchecked((uint)-1) || got == 0) return;
+            if (BitConverter.ToUInt32(_buffer, 0) != RIM_TYPEHID) return;
+
+            IntPtr device = Marshal.ReadIntPtr(_bufferPtr, 8); // RAWINPUTHEADER.hDevice
+            DeviceInfo info = Describe(device);
+            if (info == null) return;
+
+            int hdr = Marshal.SizeOf(typeof(RAWINPUTHEADER));
+            uint reportSize = BitConverter.ToUInt32(_buffer, hdr);
+            uint reportCount = BitConverter.ToUInt32(_buffer, hdr + 4);
+            if (reportSize == 0 || reportCount == 0 || reportSize > _report.Length) return;
+
+            int total = (int)(reportSize * reportCount);
+            if (hdr + 8 + total > _buffer.Length) return;
+
+            byte[] report = _report;
+            for (uint r = 0; r < reportCount; r++)
             {
-                IntPtr ptr = pin.AddrOfPinnedObject();
-                uint got = GetRawInputData(lParam, RID_INPUT, ptr, ref size, (uint)Marshal.SizeOf(typeof(RAWINPUTHEADER)));
-                if (got == unchecked((uint)-1) || got == 0) return;
-                if (BitConverter.ToUInt32(_buffer, 0) != RIM_TYPEHID) return;
-
-                IntPtr device = Marshal.ReadIntPtr(ptr, 8); // RAWINPUTHEADER.hDevice
-                DeviceInfo info = Describe(device);
-                if (info == null) return;
-
-                int hdr = Marshal.SizeOf(typeof(RAWINPUTHEADER));
-                uint reportSize = BitConverter.ToUInt32(_buffer, hdr);
-                uint reportCount = BitConverter.ToUInt32(_buffer, hdr + 4);
-                if (reportSize == 0 || reportCount == 0 || reportSize > 1024) return;
-
-                byte[] report = new byte[reportSize];
-                int total = (int)(reportSize * reportCount);
-                if (hdr + 8 + total > _buffer.Length) return;
-
-                for (uint r = 0; r < reportCount; r++)
+                Buffer.BlockCopy(_buffer, hdr + 8 + (int)(r * reportSize), report, 0, (int)reportSize);
+                _frame.Clear();
+                for (int li = 0; li < info.Links.Length; li++)
                 {
-                    Buffer.BlockCopy(_buffer, hdr + 8 + (int)(r * reportSize), report, 0, (int)reportSize);
-                    _frame.Clear();
-                    for (int li = 0; li < info.Links.Length; li++)
-                    {
-                        ushort link = info.Links[li];
-                        if (!IsTouching(info.Preparsed, link, report, reportSize)) continue;
+                    ushort link = info.Links[li];
+                    if (!IsTouching(info.Preparsed, link, report, reportSize)) continue;
 
-                        uint rawX, rawY;
-                        if (HidP_GetUsageValue(0, PageGeneric, link, UsageX, out rawX, info.Preparsed, report, reportSize) != HidpSuccess) continue;
-                        if (HidP_GetUsageValue(0, PageGeneric, link, UsageY, out rawY, info.Preparsed, report, reportSize) != HidpSuccess) continue;
+                    uint rawX, rawY;
+                    if (HidP_GetUsageValue(0, PageGeneric, link, UsageX, out rawX, info.Preparsed, report, reportSize) != HidpSuccess) continue;
+                    if (HidP_GetUsageValue(0, PageGeneric, link, UsageY, out rawY, info.Preparsed, report, reportSize) != HidpSuccess) continue;
 
-                        int id = link;
-                        uint rawId;
-                        if (HidP_GetUsageValue(0, PageDigitizer, link, UsageContactId, out rawId, info.Preparsed, report, reportSize) == HidpSuccess)
-                            id = (int)rawId;
+                    int id = link;
+                    uint rawId;
+                    if (HidP_GetUsageValue(0, PageDigitizer, link, UsageContactId, out rawId, info.Preparsed, report, reportSize) == HidpSuccess)
+                        id = (int)rawId;
 
-                        double fx = Fraction(rawX, info.XMin[li], info.XMax[li]);
-                        double fy = Fraction(rawY, info.YMin[li], info.YMax[li]);
-                        _frame.Add(new TouchContact(id, fx, fy));
-                    }
-
-                    Action<TouchContact[], int> handler = FrameHandler;
-                    if (handler != null)
-                    {
-                        TouchContact[] snapshot = _frame.ToArray();
-                        handler(snapshot, snapshot.Length);
-                    }
+                    double fx = Fraction(rawX, info.XMin[li], info.XMax[li]);
+                    double fy = Fraction(rawY, info.YMin[li], info.YMax[li]);
+                    _frame.Add(new TouchContact(id, fx, fy));
                 }
-            }
-            finally
-            {
-                pin.Free();
+
+                Action<TouchContact[], int> handler = FrameHandler;
+                if (handler != null)
+                {
+                    int count = _frame.Count;
+                    if (count > _snapshot.Length) _snapshot = new TouchContact[count];
+                    for (int i = 0; i < count; i++) _snapshot[i] = _frame[i];
+                    // The array is reused for the next report; the handler must consume it synchronously.
+                    handler(_snapshot, count);
+                }
             }
         }
 

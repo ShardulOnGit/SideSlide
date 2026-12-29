@@ -22,10 +22,12 @@ namespace SideSlide
         private int _lastApplied = -1;
         private bool _dirty;
         private int _failCount;
-        private int _lastSync;
         private bool _disposed;
 
-        private const int SyncIntervalMs = 4000;
+        // A burst of slider deltas is coalesced into one hardware write, and a failed
+        // write is retried after a short backoff. No timer or polling runs while idle.
+        private const int CoalesceMs = 20;
+        private const int RetryDelayMs = 150;
 
         private Thread _worker;
         // AutoResetEvent, not ManualResetEvent: WaitOne must consume the signal, otherwise
@@ -73,7 +75,6 @@ namespace SideSlide
                     _backend = Backend.Wmi;
                     _target = current;
                     _lastApplied = current;
-                    _lastSync = Environment.TickCount;
                     Log.Info("BrightnessController: using WMI backend, current=" + current);
                     StartWorker();
                     return;
@@ -92,7 +93,6 @@ namespace SideSlide
                     _backend = Backend.Ddc;
                     _target = pct;
                     _lastApplied = pct;
-                    _lastSync = Environment.TickCount;
                     Log.Info("BrightnessController: using DDC/CI backend, current=" + pct);
                     StartWorker();
                     return;
@@ -155,89 +155,59 @@ namespace SideSlide
         {
             while (!_stop)
             {
-                // Sleep until the next write is due or the next periodic sync is due.
-                // Waking on a timer only every few seconds keeps idle CPU at ~0.
-                int waitMs = 1000;
-                lock (_gate)
-                {
-                    if (_backend != Backend.None)
-                    {
-                        int targetInt = (int)Math.Round(_target);
-                        if (_dirty && targetInt != _lastApplied)
-                        {
-                            waitMs = 25; // brief coalesce window for bursts of slider moves
-                        }
-                        else
-                        {
-                            int due = SyncIntervalMs - unchecked(Environment.TickCount - _lastSync);
-                            if (due < 100) due = 100;
-                            waitMs = due > 1000 ? 1000 : due;
-                        }
-                    }
-                }
-                _wake.WaitOne(waitMs);
+                // Block with no timeout: an idle SideSlide does zero background work and
+                // issues no periodic WMI/DDC queries. Only a slider move wakes this thread.
+                _wake.WaitOne();
+                if (_stop) break;
+
+                // Let a burst of touch frames arrive, then write the latest value once.
+                Thread.Sleep(CoalesceMs);
                 if (_stop) break;
 
                 int toApply = -1;
-                bool doApply = false;
-                bool doSync = false;
                 lock (_gate)
                 {
-                    if (_backend == Backend.None) continue;
+                    if (_backend == Backend.None || !_dirty) continue;
                     int targetInt = (int)Math.Round(_target);
-                    if (_dirty)
+                    if (targetInt != _lastApplied)
+                        toApply = targetInt;
+                    else
+                        _dirty = false; // already at the requested (rounded) value
+                }
+                if (toApply < 0) continue;
+
+                bool ok = WriteValue(toApply);
+                bool retry = false;
+                lock (_gate)
+                {
+                    if (ok)
                     {
-                        if (targetInt != _lastApplied)
+                        _lastApplied = toApply;
+                        _failCount = 0;
+                        if ((int)Math.Round(_target) == toApply) _dirty = false;
+                    }
+                    else
+                    {
+                        _failCount++;
+                        if (_failCount >= 4)
                         {
-                            doApply = true;
-                            toApply = targetInt;
+                            _backend = Backend.None;
+                            _dirty = false;
+                            Log.Warn("BrightnessController: backend failed repeatedly, disabling brightness control");
                         }
                         else
                         {
-                            _dirty = false; // already at the requested (rounded) value
+                            retry = true;
                         }
-                    }
-                    if (!doApply && !_dirty && unchecked(Environment.TickCount - _lastSync) >= SyncIntervalMs)
-                    {
-                        doSync = true;
                     }
                 }
 
-                if (doApply)
+                if (retry)
                 {
-                    bool ok = WriteValue(toApply);
-                    lock (_gate)
-                    {
-                        if (ok)
-                        {
-                            _lastApplied = toApply;
-                            _failCount = 0;
-                            if ((int)Math.Round(_target) == toApply) _dirty = false;
-                        }
-                        else
-                        {
-                            _failCount++;
-                            if (_failCount >= 4)
-                            {
-                                _backend = Backend.None;
-                                Log.Warn("BrightnessController: backend failed repeatedly, disabling brightness control");
-                            }
-                        }
-                    }
-                }
-                else if (doSync)
-                {
-                    int actual;
-                    bool ok = ReadActual(out actual);
-                    lock (_gate)
-                    {
-                        _lastSync = Environment.TickCount;
-                        if (ok && !_dirty)
-                        {
-                            _target = actual;
-                            _lastApplied = actual;
-                        }
-                    }
+                    // Back off briefly before retrying a failed write. The signal is re-armed
+                    // when a new value arrives during the delay, so it is never lost.
+                    Thread.Sleep(RetryDelayMs);
+                    if (!_stop) _wake.Set();
                 }
             }
         }
