@@ -137,3 +137,7 @@ SideSlide\
 - The gesture is passive: the touchpad still reports normal pointer motion to Windows, so the cursor is pinned back into place after each report rather than blocked. Turning off "Pin cursor while sliding" lets the cursor move normally.
 - Touchpad gestures like three-finger swipe and pinch are intentionally left alone.
 - DDC/CI support varies by monitor and connection (some monitors disable DDC/CI by default in their OSD).
+
+## License
+
+[MIT](LICENSE)
