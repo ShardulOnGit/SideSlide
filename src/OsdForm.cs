@@ -8,11 +8,15 @@ using System.Windows.Forms;
 namespace SideSlide
 {
     /// <summary>
-    /// Small, no-activation on-screen display shown briefly while a slider gesture is active.
-    /// Styled after the native Windows 11 pill OSD (dark rounded box, icon, blue bar, number)
-    /// with a short slide-up + fade animation. Rendered as a per-pixel alpha layered window so
-    /// the rounded corners stay transparent over any wallpaper.
-    /// Must be created and used on the UI thread.
+    /// Small, no-activation on-screen display. It has three modes that share one layered
+    /// window and one cached-bitmap pipeline:
+    ///  - Level:  the brightness pill (dark rounded box, icon, blue bar, number) with a short
+    ///            slide + fade animation, styled after the native Windows 11 OSD.
+    ///  - Picker: the top-strip action picker (a row of icon + label slots with the selected
+    ///            slot highlighted), kept on screen while the finger stays down.
+    ///  - Toast:  a short status pill (e.g. "Microphone muted") shown after an action runs.
+    /// Rendered as a per-pixel alpha layered window so the rounded corners stay transparent
+    /// over any wallpaper. Must be created and used on the UI thread.
     /// </summary>
     internal sealed class OsdForm : Form
     {
@@ -33,6 +37,27 @@ namespace SideSlide
         private const float IconCenterX = 22f;
         private const float IconSize = 16f;
 
+        // Picker layout in 96-DPI units.
+        private const float PickerHeight = 58f;
+        private const float PickerSlotWidth = 122f;
+        private const float PickerSlotGap = 6f;
+        private const float PickerSidePad = 8f;
+        private const float PickerRadius = 12f;
+        private const float PickerHighlightInsetY = 6f;
+        private const float PickerIconCenterOffset = 21f;
+        private const float PickerLabelLeft = 37f;
+        private const float PickerLabelRightPad = 8f;
+        private const int PickerIntroMs = 120;
+
+        // Toast layout in 96-DPI units.
+        private const float ToastHeight = 42f;
+        private const float ToastPadLeft = 14f;
+        private const float ToastPadRight = 16f;
+        private const float ToastIconSize = 16f;
+        private const float ToastIconGap = 9f;
+        private const float ToastMinWidth = 120f;
+        private const float ToastRadius = 10f;
+
         public const int DefaultHoldMs = 1300;
         public const int MinHoldMs = 400;
         public const int MaxHoldMs = 5000;
@@ -42,24 +67,43 @@ namespace SideSlide
 
         private static readonly Color PillColor = Color.FromArgb(242, 45, 45, 45);
         private static readonly Color AccentColor = Color.FromArgb(255, 76, 194, 255); // #4CC2FF
+        private static readonly Color AccentTextColor = Color.FromArgb(255, 16, 20, 24);
+        private static readonly Color UnselectedColor = Color.FromArgb(240, 245, 245, 245);
         private static readonly Color TrackColor = Color.FromArgb(255, 160, 160, 160);
+
+        private enum OsdMode { None, Level, Picker, Toast }
 
         private readonly Timer _timer;
         private readonly Font _numberFont;
         private readonly float _scale;
 
+        private OsdMode _mode = OsdMode.None;
         private string _title = "";
         private double _value;
         private float _visibility;
-        private float _slide; // 0 = offset away from the resting edge, 1 = at final position
+        private float _slide; // 0 = offset away from the bottom/top edge, 1 = at final position
         private int _animStartTick;
         private int _lastUpdateTick;
         private bool _shownOnce;
         private bool _atTop;
         private int _holdMs = DefaultHoldMs;
-        private Bitmap _surface; // content bitmap, redrawn only when the shown value changes
-        private IntPtr _hBitmap; // GDI copy of _surface for UpdateLayeredWindow, reused across animation frames
+
+        // Content cache: the pill is drawn into _surface only when its content changes and
+        // copied once into _hBitmap; animation frames only move/blend that GDI bitmap.
+        private Bitmap _surface;
+        private IntPtr _hBitmap;
         private bool _hasContent;
+        private float _contentWidth = BaseWidth;
+        private float _contentHeight = BaseHeight;
+
+        // Picker / toast state and fonts (created lazily on first use).
+        private string[] _pickerKeys = new string[0];
+        private int _pickerSelected = -1;
+        private string _toastText = "";
+        private string _toastGlyph = "";
+        private FontFamily _iconFamily;
+        private Font _iconFont;
+        private Font _labelFont;
 
         public OsdForm()
         {
@@ -141,6 +185,7 @@ namespace SideSlide
 
         public bool AtTop { get { return _atTop; } }
         public int HoldMs { get { return _holdMs; } }
+        public bool IsPickerOpen { get { return _mode == OsdMode.Picker && Visible; } }
 
         /// <summary>
         /// Shows a preview with the supplied options. They stay in effect for the preview's
@@ -152,23 +197,30 @@ namespace SideSlide
             ShowLevel(title, value, accent);
         }
 
+        // ---- Level OSD (brightness) ----
+
         public void ShowLevel(string title, double value, Color accent)
         {
             if (IsDisposed) return;
             if (value < 0.0) value = 0.0;
             if (value > 1.0) value = 1.0;
             string nextTitle = title ?? "";
-            if (!_hasContent || _value != value || !string.Equals(_title, nextTitle, StringComparison.Ordinal))
+
+            bool levelMode = _mode == OsdMode.Level;
+            if (!_hasContent || !levelMode || _value != value || !string.Equals(_title, nextTitle, StringComparison.Ordinal))
             {
+                _mode = OsdMode.Level;
                 _title = nextTitle;
                 _value = value;
+                _contentWidth = BaseWidth;
+                _contentHeight = BaseHeight;
                 RenderContent();
             }
 
             int now = Environment.TickCount;
             _lastUpdateTick = now;
 
-            bool wasActive = _shownOnce && Visible && _visibility > 0f && (_timer.Enabled || _visibility >= 1f);
+            bool wasActive = levelMode && _shownOnce && Visible && _visibility > 0f && (_timer.Enabled || _visibility >= 1f);
             if (!Visible || !wasActive)
             {
                 _animStartTick = now;
@@ -191,11 +243,122 @@ namespace SideSlide
             PresentFrame();
         }
 
+        // ---- Top-strip action picker ----
+
+        /// <summary>
+        /// Shows the picker HUD at the bottom of the primary screen, at the same place as the
+        /// native volume OSD. <paramref name="actionKeys"/> are the four action keys shown
+        /// left to right; <paramref name="selectedIndex"/> is the initially highlighted slot.
+        /// </summary>
+        public void ShowPicker(string[] actionKeys, int selectedIndex)
+        {
+            if (IsDisposed) return;
+            if (actionKeys == null || actionKeys.Length == 0)
+            {
+                actionKeys = new string[] { QuickActions.None };
+            }
+            int slots = actionKeys.Length;
+            if (selectedIndex < 0) selectedIndex = 0;
+            if (selectedIndex >= slots) selectedIndex = slots - 1;
+
+            _mode = OsdMode.Picker;
+            _pickerKeys = actionKeys;
+            _pickerSelected = selectedIndex;
+            _contentWidth = PickerSidePad * 2f + slots * PickerSlotWidth + (slots - 1) * PickerSlotGap;
+            _contentHeight = PickerHeight;
+            EnsurePickerFonts();
+            RenderContent();
+
+            int now = Environment.TickCount;
+            _animStartTick = now;
+            _slide = 0f;
+            _visibility = 0f;
+            if (!Visible)
+            {
+                Show();
+            }
+            _shownOnce = true;
+            if (!_timer.Enabled)
+            {
+                _timer.Start();
+            }
+            StepPickerIn(now);
+            PresentFrame();
+        }
+
+        /// <summary>Moves the highlight while the finger slides left/right. Instant, no animation timer.</summary>
+        public void SetPickerSelection(int selectedIndex)
+        {
+            if (IsDisposed || _mode != OsdMode.Picker) return;
+            int slots = _pickerKeys.Length;
+            if (slots < 1) return;
+            if (selectedIndex < 0) selectedIndex = 0;
+            if (selectedIndex >= slots) selectedIndex = slots - 1;
+            if (selectedIndex == _pickerSelected) return;
+            _pickerSelected = selectedIndex;
+            RenderContent();
+            if (Visible) PresentFrame();
+        }
+
+        /// <summary>Hides the picker HUD (after commit or cancel). Leaves other OSD modes alone.</summary>
+        public void ClosePicker()
+        {
+            if (_mode == OsdMode.Picker) HideNow();
+        }
+
+        // ---- Toast ----
+
+        /// <summary>Shows a short status pill (icon + text) at the bottom for the configured hold time.</summary>
+        public void ShowToast(string text, string glyph)
+        {
+            if (IsDisposed) return;
+            _mode = OsdMode.Toast;
+            _toastText = text ?? "";
+            _toastGlyph = glyph ?? "";
+            EnsurePickerFonts();
+
+            // MeasureText returns physical pixels at the current font size; the layout
+            // constants and _contentWidth are in 96-DPI units, so convert back.
+            float textWidth = MeasureText(_toastText, _labelFont) / _scale;
+            bool hasIcon = _iconFont != null && _toastGlyph.Length > 0;
+            float iconPart = hasIcon ? ToastIconSize + ToastIconGap : 0f;
+            float width = ToastPadLeft + iconPart + textWidth + ToastPadRight;
+            if (width < ToastMinWidth) width = ToastMinWidth;
+            _contentWidth = width;
+            _contentHeight = ToastHeight;
+            RenderContent();
+
+            int now = Environment.TickCount;
+            _lastUpdateTick = now;
+            _animStartTick = now;
+            _slide = 0f;
+            _visibility = 0f;
+            if (!Visible)
+            {
+                Show();
+            }
+            _shownOnce = true;
+            if (!_timer.Enabled)
+            {
+                _timer.Start();
+            }
+            StepAnimation(now);
+            PresentFrame();
+        }
+
+        // ---- Animation ----
+
         private void OnAnimTick(object sender, EventArgs e)
         {
             try
             {
                 int now = Environment.TickCount;
+                if (_mode == OsdMode.Picker)
+                {
+                    StepPickerIn(now);
+                    if (Visible) PresentFrame();
+                    return;
+                }
                 StepAnimation(now);
                 if (Visible)
                 {
@@ -235,6 +398,24 @@ namespace SideSlide
             _visibility = eased;
         }
 
+        /// <summary>
+        /// Fades/slides the picker in, then stops the timer: while the finger stays down the
+        /// HUD is completely static and costs nothing; selection changes redraw on demand.
+        /// </summary>
+        private void StepPickerIn(int now)
+        {
+            float t = unchecked(now - _animStartTick) / (float)PickerIntroMs;
+            if (t < 0f) t = 0f;
+            if (t > 1f) t = 1f;
+            float eased = 1f - (1f - t) * (1f - t);
+            _slide = eased;
+            _visibility = eased;
+            if (t >= 1f && _timer.Enabled)
+            {
+                _timer.Stop();
+            }
+        }
+
         private void HideNow()
         {
             _timer.Stop();
@@ -242,8 +423,15 @@ namespace SideSlide
             _slide = 0f;
             ReleaseContentBitmap();
             _hasContent = false;
+            _mode = OsdMode.None;
+            _pickerKeys = new string[0];
+            _pickerSelected = -1;
+            _toastText = "";
+            _toastGlyph = "";
             if (Visible) Hide();
         }
+
+        // ---- Cached bitmap rendering ----
 
         private void ReleaseContentBitmap()
         {
@@ -256,21 +444,26 @@ namespace SideSlide
         }
 
         /// <summary>
-        /// Redraws the pill content (icon, bar, number) and caches it as a GDI bitmap.
+        /// Redraws the current mode's content into _surface and caches it as a GDI bitmap.
         /// Animation frames only move/blend this cached bitmap, so no GDI+ drawing or
         /// bitmap allocation happens per frame.
         /// </summary>
         private void RenderContent()
         {
-            int width = (int)Math.Round(BaseWidth * _scale);
-            int height = (int)Math.Round(BaseHeight * _scale);
-            if (width < 8 || height < 8) return;
+            int width = (int)Math.Round(_contentWidth * _scale);
+            int height = (int)Math.Round(_contentHeight * _scale);
+            if (width < 8 || height < 8)
+            {
+                _hasContent = false;
+                return;
+            }
 
             if (_surface == null || _surface.Width != width || _surface.Height != height)
             {
                 ReleaseContentBitmap();
                 if (_surface != null) _surface.Dispose();
                 _surface = new Bitmap(width, height, PixelFormat.Format32bppPArgb);
+                _hasContent = false;
             }
 
             using (Graphics g = Graphics.FromImage(_surface))
@@ -279,7 +472,9 @@ namespace SideSlide
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                DrawContent(g, width, height);
+                if (_mode == OsdMode.Picker) DrawPicker(g, width, height);
+                else if (_mode == OsdMode.Toast) DrawToast(g, width, height);
+                else DrawContent(g, width, height);
             }
 
             ReleaseContentBitmap();
@@ -291,15 +486,18 @@ namespace SideSlide
         {
             if (!Visible || _hBitmap == IntPtr.Zero) return;
 
-            int width = (int)Math.Round(BaseWidth * _scale);
-            int height = (int)Math.Round(BaseHeight * _scale);
+            int width = (int)Math.Round(_contentWidth * _scale);
+            int height = (int)Math.Round(_contentHeight * _scale);
             if (width < 8 || height < 8) return;
 
+            // The level pill follows the configured top/bottom setting; the action picker and
+            // toasts always sit at the bottom, where the native Windows volume OSD appears.
+            bool atTop = _mode == OsdMode.Level && _atTop;
             Rectangle area = Screen.PrimaryScreen.WorkingArea;
             int gap = (int)Math.Round(14f * _scale);
             int finalX = area.Left + (area.Width - width) / 2;
-            int finalY = _atTop ? area.Top + gap : area.Bottom - height - gap;
-            int slideDir = _atTop ? -1 : 1; // top: slides down into place, bottom: slides up
+            int finalY = atTop ? area.Top + gap : area.Bottom - height - gap;
+            int slideDir = atTop ? -1 : 1; // top: slides down into place, bottom: slides up
             int x = finalX;
             int y = finalY + slideDir * (int)Math.Round((1f - _slide) * SlideDistance * _scale);
 
@@ -336,6 +534,8 @@ namespace SideSlide
                 NativeMethods.ReleaseDC(IntPtr.Zero, screenDc);
             }
         }
+
+        // ---- Drawing ----
 
         private void DrawContent(Graphics g, int width, int height)
         {
@@ -392,6 +592,162 @@ namespace SideSlide
                 format.FormatFlags |= StringFormatFlags.NoClip;
                 RectangleF textRect = new RectangleF(textRight - 40f * s, 0f, 40f * s, height);
                 g.DrawString(text, _numberFont, textBrush, textRect, format);
+            }
+        }
+
+        private void DrawPicker(Graphics g, int width, int height)
+        {
+            float s = _scale;
+            using (GraphicsPath pill = RoundedRect(new RectangleF(0f, 0f, width, height), PickerRadius * s))
+            using (SolidBrush bg = new SolidBrush(PillColor))
+            {
+                g.FillPath(bg, pill);
+            }
+
+            if (_labelFont == null) return;
+            int slots = _pickerKeys.Length;
+            if (slots < 1) return;
+
+            float slotW = PickerSlotWidth * s;
+            float gap = PickerSlotGap * s;
+            float x0 = PickerSidePad * s;
+            float inset = PickerHighlightInsetY * s;
+            float innerH = height - inset * 2f;
+            float radius = Math.Max(2f, 9f * s);
+
+            using (StringFormat centered = new StringFormat(StringFormatFlags.NoWrap))
+            using (StringFormat labelFormat = new StringFormat(StringFormatFlags.NoWrap))
+            using (SolidBrush selectedText = new SolidBrush(AccentTextColor))
+            using (SolidBrush normalText = new SolidBrush(UnselectedColor))
+            using (SolidBrush highlight = new SolidBrush(AccentColor))
+            {
+                centered.Alignment = StringAlignment.Center;
+                centered.LineAlignment = StringAlignment.Center;
+                centered.FormatFlags |= StringFormatFlags.NoClip;
+                labelFormat.Alignment = StringAlignment.Near;
+                labelFormat.LineAlignment = StringAlignment.Center;
+                labelFormat.Trimming = StringTrimming.EllipsisCharacter;
+                labelFormat.FormatFlags |= StringFormatFlags.NoClip;
+
+                for (int i = 0; i < slots; i++)
+                {
+                    float sx = x0 + i * (slotW + gap);
+                    bool selected = i == _pickerSelected;
+                    if (selected)
+                    {
+                        using (GraphicsPath hl = RoundedRect(new RectangleF(sx, inset, slotW, innerH), radius))
+                        {
+                            g.FillPath(highlight, hl);
+                        }
+                    }
+
+                    string key = _pickerKeys[i] ?? "";
+                    QuickAction action = QuickActions.Find(key);
+                    string label = action != null ? action.Label : key;
+                    string glyph = action != null ? action.Glyph : "";
+                    SolidBrush brush = selected ? selectedText : normalText;
+
+                    float labelLeft;
+                    if (_iconFont != null && glyph.Length > 0)
+                    {
+                        float iconW = 24f * s;
+                        RectangleF iconRect = new RectangleF(sx + PickerIconCenterOffset * s - iconW / 2f, inset, iconW, innerH);
+                        g.DrawString(glyph, _iconFont, brush, iconRect, centered);
+                        labelLeft = sx + PickerLabelLeft * s;
+                    }
+                    else
+                    {
+                        labelLeft = sx + 10f * s;
+                    }
+                    float labelW = sx + slotW - PickerLabelRightPad * s - labelLeft;
+                    if (labelW < 4f) labelW = 4f;
+                    RectangleF labelRect = new RectangleF(labelLeft, inset, labelW, innerH);
+                    g.DrawString(label, _labelFont, brush, labelRect, labelFormat);
+                }
+            }
+        }
+
+        private void DrawToast(Graphics g, int width, int height)
+        {
+            float s = _scale;
+            using (GraphicsPath pill = RoundedRect(new RectangleF(0f, 0f, width, height), ToastRadius * s))
+            using (SolidBrush bg = new SolidBrush(PillColor))
+            {
+                g.FillPath(bg, pill);
+            }
+            if (_labelFont == null) return;
+
+            bool hasIcon = _iconFont != null && _toastGlyph.Length > 0;
+            float x = ToastPadLeft * s;
+            using (SolidBrush text = new SolidBrush(Color.White))
+            using (StringFormat centered = new StringFormat(StringFormatFlags.NoWrap))
+            using (StringFormat left = new StringFormat(StringFormatFlags.NoWrap))
+            {
+                centered.Alignment = StringAlignment.Center;
+                centered.LineAlignment = StringAlignment.Center;
+                centered.FormatFlags |= StringFormatFlags.NoClip;
+                left.Alignment = StringAlignment.Near;
+                left.LineAlignment = StringAlignment.Center;
+                left.Trimming = StringTrimming.EllipsisCharacter;
+                left.FormatFlags |= StringFormatFlags.NoClip;
+
+                if (hasIcon)
+                {
+                    RectangleF iconRect = new RectangleF(x, 0f, (ToastIconSize + 4f) * s, height);
+                    g.DrawString(_toastGlyph, _iconFont, text, iconRect, centered);
+                    x += (ToastIconSize + ToastIconGap) * s;
+                }
+                float textW = width - x - ToastPadRight * s;
+                if (textW < 4f) textW = 4f;
+                g.DrawString(_toastText, _labelFont, text, new RectangleF(x, 0f, textW, height), left);
+            }
+        }
+
+        private void EnsurePickerFonts()
+        {
+            if (_labelFont == null)
+            {
+                try { _labelFont = new Font("Segoe UI", 10.4f * _scale, FontStyle.Regular, GraphicsUnit.Pixel); }
+                catch { _labelFont = null; }
+            }
+            if (_iconFont == null && _iconFamily == null)
+            {
+                string[] candidates = new string[] { "Segoe Fluent Icons", "Segoe MDL2 Assets" };
+                for (int i = 0; i < candidates.Length && _iconFont == null; i++)
+                {
+                    try
+                    {
+                        FontFamily family = new FontFamily(candidates[i]);
+                        if (!string.Equals(family.Name, candidates[i], StringComparison.OrdinalIgnoreCase))
+                        {
+                            family.Dispose();
+                            continue;
+                        }
+                        _iconFamily = family;
+                        _iconFont = new Font(_iconFamily, 17f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+                    }
+                    catch
+                    {
+                        _iconFont = null;
+                    }
+                }
+            }
+        }
+
+        private float MeasureText(string text, Font font)
+        {
+            if (font == null || string.IsNullOrEmpty(text)) return 0f;
+            try
+            {
+                using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
+                {
+                    SizeF size = g.MeasureString(text, font);
+                    return (float)Math.Ceiling(size.Width);
+                }
+            }
+            catch
+            {
+                return text.Length * 8f * _scale;
             }
         }
 
@@ -475,6 +831,12 @@ namespace SideSlide
                 _hasContent = false;
                 try { if (_surface != null) _surface.Dispose(); } catch { }
                 _surface = null;
+                try { if (_labelFont != null) _labelFont.Dispose(); } catch { }
+                _labelFont = null;
+                try { if (_iconFont != null) _iconFont.Dispose(); } catch { }
+                _iconFont = null;
+                try { if (_iconFamily != null) _iconFamily.Dispose(); } catch { }
+                _iconFamily = null;
             }
             base.Dispose(disposing);
         }

@@ -69,6 +69,59 @@ namespace SideSlide
         [DllImport("user32.dll")]
         internal static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
 
+        [DllImport("user32.dll")]
+        private static extern uint MapVirtualKey(uint uCode, uint uMapType);
+
+        private const uint KeyEventExtendedKey = 0x0001;
+        private const uint KeyEventKeyUp = 0x0002;
+
+        /// <summary>
+        /// Extra-info tag attached to keys we inject, so tests can identify and swallow
+        /// synthetic chords in a low-level keyboard hook without affecting other apps.
+        /// </summary>
+        internal static readonly UIntPtr SyntheticKeyMarker = new UIntPtr(0x534C5344);
+
+        /// <summary>
+        /// Synthesizes a key chord for the foreground window: modifiers/keys are pressed in
+        /// order and released in reverse (e.g. Ctrl down, C down, C up, Ctrl up). Used only by
+        /// top-strip quick actions when the user commits one.
+        /// </summary>
+        internal static void SendKeyCombo(params byte[] keys)
+        {
+            if (keys == null || keys.Length == 0) return;
+            int n = keys.Length;
+            uint[] flags = new uint[n];
+            try
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    byte vk = keys[i];
+                    uint f = IsExtendedKey(vk) ? KeyEventExtendedKey : 0u;
+                    flags[i] = f;
+                    keybd_event(vk, (byte)MapVirtualKey(vk, 0), f, SyntheticKeyMarker);
+                }
+            }
+            finally
+            {
+                for (int i = n - 1; i >= 0; i--)
+                {
+                    byte vk = keys[i];
+                    keybd_event(vk, (byte)MapVirtualKey(vk, 0), flags[i] | KeyEventKeyUp, SyntheticKeyMarker);
+                }
+            }
+        }
+
+        private static bool IsExtendedKey(byte vk)
+        {
+            if (vk == 0x5B || vk == 0x5C) return true; // left/right Windows key
+            if (vk == 0xB0 || vk == 0xB1 || vk == 0xB3) return true; // media next / previous / play-pause
+            return false;
+        }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool LockWorkStation();
+
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool SetProcessDPIAware();

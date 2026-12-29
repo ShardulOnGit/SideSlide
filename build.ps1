@@ -46,6 +46,17 @@ if ($LASTEXITCODE -ne 0) { throw 'Unit test build failed' }
 & $unitTestExe
 if ($LASTEXITCODE -ne 0) { throw 'Unit tests failed' }
 
+Write-Host ''
+Write-Host '== Compiling and running top-strip action picker unit tests =='
+$topTestExe = Join-Path $tests 'TopActionEngineTests.exe'
+& $csc /nologo /target:exe "/out:$topTestExe" `
+    (Join-Path $tests 'TopActionEngineTests.cs') `
+    (Join-Path $srcDir 'TopActionEngine.cs') `
+    (Join-Path $srcDir 'TouchContact.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Top action test build failed' }
+& $topTestExe
+if ($LASTEXITCODE -ne 0) { throw 'Top action tests failed' }
+
 if ($Probe) {
     Write-Host ''
     Write-Host '== Integration probe (changes and restores real volume/brightness briefly) =='
@@ -55,6 +66,9 @@ if ($Probe) {
         (Join-Path $tests 'IntegrationProbe.cs') `
         (Join-Path $srcDir 'GestureController.cs') `
         (Join-Path $srcDir 'GestureEngine.cs') `
+        (Join-Path $srcDir 'TopActionEngine.cs') `
+        (Join-Path $srcDir 'QuickActions.cs') `
+        (Join-Path $srcDir 'MicrophoneController.cs') `
         (Join-Path $srcDir 'TouchContact.cs') `
         (Join-Path $srcDir 'OsdForm.cs') `
         (Join-Path $srcDir 'VolumeController.cs') `

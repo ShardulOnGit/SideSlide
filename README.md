@@ -1,11 +1,12 @@
 # SideSlide
 
-A tiny Windows tray app that turns the **left and right edges of your Precision Touchpad into sliders**:
+A tiny Windows tray app that turns the **left and right edges of your Precision Touchpad into sliders** and the **top strip into a quick-action picker**:
 
 - **Left touchpad edge**: slide one finger up/down → **screen brightness**
 - **Right touchpad edge**: slide one finger up/down → **volume**
+- **Top strip**: swipe one finger left/right → **action HUD**; lift your finger to run the highlighted action
 
-No admin rights, no drivers, no background services, no installer. One ~72 KB executable.
+No admin rights, no drivers, no background services, no installer. One ~92 KB executable.
 
 ---
 
@@ -15,6 +16,7 @@ No admin rights, no drivers, no background services, no installer. One ~72 KB ex
 |---|---|
 | One finger slides vertically in the **left outer ~12%** of the touchpad | Brightness up (slide up) / down (slide down) |
 | One finger slides vertically in the **right outer ~12%** of the touchpad | Volume up (slide up) / down (slide down) |
+| One finger lands in the **top ~12%** and swipes left/right | Opens the action picker HUD; slide to highlight a slot, lift to run it |
 | Two or more fingers anywhere | Ignored — normal Windows gestures keep working |
 
 - A slider starts only after a short vertical move (3% of pad height) that is mostly vertical, so taps, horizontal moves and accidental edge touches do nothing.
@@ -25,11 +27,24 @@ No admin rights, no drivers, no background services, no installer. One ~72 KB ex
 - **Volume** slides show the **genuine Windows 11 volume OSD** (the same bottom-center pill the keyboard volume keys bring up, with the real speaker icon, blue bar and number). SideSlide briefly taps the system volume key so Windows draws its own animation, then immediately restores the exact level and mute state it set, so the OSD always shows the value you slid to and your volume never actually jumps.
 - **Brightness** slides show a pixel-matched Windows 11-style pill (sun icon, blue bar, number, slide-up + fade animation) because Windows only displays its native brightness OSD for hardware brightness keys, not for WMI/DDC brightness changes. Both OSDs work at any display scaling (DPI) and never take focus from the active window. The brightness pill can be pinned to the bottom (default) or top of the screen and its visible time adjusted in Settings.
 
+### Top-strip action picker
+
+- Touch down in the **top ~12% of the pad** and swipe **left or right**: once you have moved ~5% of the pad width (mostly horizontally) a dark four-slot HUD slides in at the **bottom center of the screen, at the same height as the native Windows volume OSD**. The highlight follows your finger across the pad (left third → right edge), and **lifting your finger runs the highlighted action**.
+- Just touching or moving vertically in the strip does nothing; lifting before the swipe opens the HUD does nothing. In the top corners the strip takes priority over the edge sliders.
+- The picker is **cancelled without running anything** by a second finger, a different contact, dropping the finger well below the strip, or if touch frames stop arriving for ~6 seconds (watchdog). The remaining contact is ignored until you lift your finger, so nothing else starts mid-gesture.
+- While the picker is open the pointer is held in place, exactly like a slider gesture. After the HUD closes, the chosen action runs on a background worker so touch input is never stalled; actions that need feedback (mic/speaker mute) show a short status pill in the same spot.
+- **Default slots**: `Mute mic` · `Screenshot` · `Copy` · `Paste`. All four are configurable in Settings → **Top-strip actions** (or in `settings.ini`):
+  - Mute mic (toggles the default communications microphone via Core Audio, falling back to the default capture device, and shows "Microphone muted"/"Microphone on")
+  - Mute speakers, Play/Pause, Next track, Previous track
+  - Copy, Paste, Cut, Undo, Redo, Select all, Clipboard history (Win+V), Emoji panel (Win+.)
+  - Screenshot (Win+Shift+S), Lock PC, Show desktop, None (runs nothing and stays silent)
+
 Right-click the **tray icon** to change:
 
 - **Settings...** — opens a settings window with every option in one place:
   - Enable edge sliders, swap sides, invert slide direction, pin cursor
   - Adaptive fine control, mute at zero
+  - Top-strip action picker on/off and the four slot actions
   - Sensitivity (0.2x–3.0x), edge width (5–25%), start distance (1–8%)
   - OSD position (bottom/top) and visible time (0.4–5.0 s) with a **Preview OSD** button
   - Start with Windows; **Save** applies everything and writes `settings.ini`, **Cancel** discards edits, **Reset defaults** restores defaults in the dialog
@@ -67,8 +82,15 @@ adaptive_fine=true   # slow finger movement gives finer steps (40% gain); quick 
 mute_at_zero=true    # reaching 0% volume mutes; sliding up from 0% unmutes
 osd_position=bottom  # bottom | top (placement of the SideSlide brightness OSD)
 osd_duration_ms=1300 # 400 .. 5000 (how long the brightness OSD stays fully visible)
+top_actions_enabled=true        # top-strip action picker on/off
+top_action_1=mic_mute           # leftmost slot
+top_action_2=screenshot
+top_action_3=copy
+top_action_4=paste              # rightmost slot
 tip_shown=true
 ```
+
+Valid action names: `none`, `mic_mute`, `screenshot`, `copy`, `paste`, `cut`, `undo`, `redo`, `select_all`, `play_pause`, `next_track`, `prev_track`, `speaker_mute`, `clipboard_history`, `emoji`, `lock_pc`, `show_desktop`. Unknown values fall back to that slot's default.
 
 After hand-editing the file choose **Reload settings file** from the tray menu.
 
@@ -94,7 +116,7 @@ Logs: `%LOCALAPPDATA%\SideSlide\logs\SideSlide.log` (rotated at 512 KB).
 - **Brightness** uses WMI (`root\WMI`, `WmiMonitorBrightnessMethods.WmiSetBrightness`) for built-in/laptop panels and falls back to
   **DDC/CI** (`dxva2.dll`) for monitors without WMI. Writes are coalesced on a worker thread (one hardware write per short
   burst, with backoff on failure) so slow hardware never blocks gesture input, and the thread sleeps indefinitely when idle.
-- **Pure gesture state machine** (`GestureEngine`) is UI-free and covered by unit tests (31 assertions), including adaptive fine control at slow vs. fast finger speeds using deterministic timestamps.
+- **Pure gesture state machines** (`GestureEngine`, `TopActionEngine`) are UI-free and covered by unit tests (31 + 55 assertions); the picker shares the same allocation-free touch path, runs no timer while its HUD is idle on screen, and executes actions only after lift. Idle cost is unchanged: no polling, no idle timers.
 
 ## Requirements
 
@@ -120,10 +142,16 @@ What the checks cover:
 - `tests\GestureEngineTests.cs` — 31 assertions for edge zones, activation thresholds, diagonal/horizontal bias,
   inward drift, multi-finger cancellation/suppression, id swaps, reset, boundaries, direction, sensitivity, and
   adaptive fine control (slow slides use the 0.4x gain, fast slides keep full sensitivity, off by default).
+- `tests\TopActionEngineTests.cs` — 55 assertions for the top-strip picker: opening threshold and horizontal bias,
+  vertical moves and taps doing nothing, absolute four-slot mapping with hysteresis, lift-to-commit, second finger /
+  id swap / downward drift / timeout cancellation with suppression until release, band boundary and edge starts.
 - `tests\IntegrationProbe.cs` (`-Probe`) — 11 assertions: feeds synthetic touch frames through the real
   `GestureController` → `BrightnessController`/`VolumeController` → OSD, verifies the actual system values change by the
   expected amount, the OSD becomes visible, the original values are restored, and mute-at-zero mutes at 0%, unmutes when
   sliding up from 0%, leaves a separately set mute alone above 0%, and restores the original volume and mute state.
+- Additional harnesses (not committed; run during development) covered the settings dialog with the four picker slots,
+  picker HUD placement and rendering at 150% DPI, cursor pin/cancel/timeout/reset wiring, end-to-end commit → worker →
+  toast, speaker mute, and the injected key chords.
 
 ## Project layout
 
@@ -138,19 +166,23 @@ SideSlide\
     TrayContext.cs          tray icon, menu, watchdog, first-run auto-start, cleanup
     TouchpadReader.cs       Raw Input + hid.dll Precision Touchpad reader thread
     GestureEngine.cs        pure edge-slider gesture state machine
-    GestureController.cs    wires gestures to controllers, cursor clipping pin, OSD updates
+    TopActionEngine.cs      pure top-strip action-picker state machine (opens, selects, commits or cancels)
+    GestureController.cs    wires gestures to controllers, cursor clipping pin, picker HUD/actions, OSD updates
+    QuickActions.cs         picker action catalogue, key-chord injection and dispatch
+    MicrophoneController.cs Core Audio capture-endpoint mute toggle (default communications microphone)
     VolumeController.cs     Core Audio master volume COM interop
     BrightnessController.cs WMI brightness + DDC/CI fallback, coalesced worker
-    OsdForm.cs              no-activation Win11-style layered OSD (per-pixel alpha, DPI-aware, top/bottom, configurable hold)
-    SettingsForm.cs         settings window (controls, touch response, OSD position/duration + live preview)
+    OsdForm.cs              no-activation Win11-style layered OSD: level pill, action picker HUD, status toast
+    SettingsForm.cs         settings window (controls, top-strip actions, touch response, OSD + live preview)
     AppConfig.cs            settings.ini load/save
     AutoStart.cs            per-user Run key management
     Log.cs / AppPaths       logging and paths
     TouchContact.cs         normalized contact struct
-    NativeMethods.cs        Win32 P/Invoke: cursor/clip, DPI, layered windows, keybd_event, one-time working set trim
+    NativeMethods.cs        Win32 P/Invoke: cursor/clip, DPI, layered windows, key injection, lock workstation, working set trim
     AssemblyInfo.cs         version/title metadata
   tests\
-    GestureEngineTests.cs   unit tests
+    GestureEngineTests.cs   edge-slider unit tests
+    TopActionEngineTests.cs top-strip picker unit tests
     IntegrationProbe.cs     hardware wiring probe
 ```
 
@@ -161,7 +193,10 @@ SideSlide\
 - Brightness is read from the panel once at startup and when Settings is opened or reloaded; changes made with hardware brightness keys while SideSlide is running are picked up there (or after a restart), not continuously polled.
 - Touchpad gestures like three-finger swipe and pinch are intentionally left alone.
 - Adaptive fine control reacts to finger speed: very slow slides (under ~0.35 pad-heights per second) use the fine gain, medium speeds blend smoothly, and fast slides (over ~1.2 pad-heights per second) use full sensitivity.
-- The OSD position and duration settings apply to the SideSlide brightness pill; the native Windows volume OSD stays wherever Windows places it.
+- The OSD position and duration settings apply to the SideSlide brightness pill; the native Windows volume OSD stays wherever Windows places it. The action picker and status toasts always appear at the bottom, aligned with the volume OSD, and are dismissed on lift/cancel rather than by a hold timer (toasts do auto-hide after the configured OSD duration).
+- Picker actions are sent to the **foreground window**; Windows blocks synthetic input into elevated (administrator) windows unless SideSlide is also elevated (it deliberately is not, by default). If a game or app runs as administrator and Copy/Paste etc. do nothing there, that is UIPI, not a gesture problem. "Screenshot" opens the Windows Snipping Tool overlay; "Lock PC" locks the session immediately.
+- "Mute mic" acts on the current default capture device at the moment you run it, so switching microphones in Windows needs no restart. If no capture device is present it shows "Microphone unavailable" and changes nothing.
+- The picker uses the same passive-touch model as the sliders: the pointer is pinned while the HUD is open and released on lift/cancel, with the 6-second watchdog as a safety net. Multi-touch sequences are left to Windows.
 - DDC/CI support varies by monitor and connection (some monitors disable DDC/CI by default in their OSD).
 
 ## License

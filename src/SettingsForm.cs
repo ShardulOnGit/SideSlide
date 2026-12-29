@@ -32,6 +32,8 @@ namespace SideSlide
         private readonly CheckBox _chkAdaptive;
         private readonly CheckBox _chkMuteZero;
         private readonly CheckBox _chkAutoStart;
+        private readonly CheckBox _chkTopActions;
+        private readonly ComboBox[] _cmbTopActions = new ComboBox[4];
 
         private readonly TrackBar _tbSensitivity;
         private readonly TrackBar _tbEdgeWidth;
@@ -61,7 +63,22 @@ namespace SideSlide
             AutoScaleMode = AutoScaleMode.None;
             Font = new Font("Segoe UI", 9f);
             BackColor = Color.White;
-            ClientSize = new Size(S(480), S(520));
+            // Layout is 480 x 634 logical pixels. On small or heavily scaled screens the window
+            // is clamped to the working area and scrolls instead of running off screen.
+            const int desiredWidth = 480;
+            const int desiredHeight = 634;
+            int maxHeight = Screen.PrimaryScreen.WorkingArea.Height - S(48);
+            if (maxHeight < S(320)) maxHeight = S(320);
+            if (S(desiredHeight) > maxHeight)
+            {
+                AutoScroll = true;
+                AutoScrollMinSize = new Size(S(desiredWidth), S(desiredHeight));
+                ClientSize = new Size(S(desiredWidth) + SystemInformation.VerticalScrollBarWidth, maxHeight);
+            }
+            else
+            {
+                ClientSize = new Size(S(desiredWidth), S(desiredHeight));
+            }
 
             _titleFont = new Font("Segoe UI", 13f, FontStyle.Bold);
             _subtitleFont = new Font("Segoe UI", 8.5f);
@@ -110,8 +127,46 @@ namespace SideSlide
             grpControls.Controls.Add(_chkMuteZero);
             grpControls.Controls.Add(_chkAutoStart);
 
+            // ---- Top-strip actions ----
+            GroupBox grpTop = MakeGroup("Top-strip actions", 246, 108);
+
+            _chkTopActions = MakeCheck("Enable top-strip action picker (swipe left/right along the top)", 22);
+            _chkTopActions.Checked = config.TopActionsEnabled;
+            _chkTopActions.CheckedChanged += delegate { UpdateTopActionControls(); };
+            grpTop.Controls.Add(_chkTopActions);
+
+            for (int i = 0; i < 4; i++)
+            {
+                int col = i % 2;
+                int row = i / 2;
+
+                Label lblSlot = new Label();
+                lblSlot.Text = "Slot " + (i + 1).ToString(CultureInfo.InvariantCulture);
+                lblSlot.AutoSize = true;
+                lblSlot.BackColor = Color.White;
+                lblSlot.Location = new Point(S(col == 0 ? 12 : 224), S(52 + row * 28));
+                grpTop.Controls.Add(lblSlot);
+
+                ComboBox cmb = new ComboBox();
+                cmb.DropDownStyle = ComboBoxStyle.DropDownList;
+                cmb.Location = new Point(S(col == 0 ? 62 : 274), S(48 + row * 28));
+                cmb.Width = S(150);
+                string currentKey = config.TopActionAt(i);
+                QuickAction[] all = QuickActions.All;
+                int selected = 0;
+                for (int a = 0; a < all.Length; a++)
+                {
+                    cmb.Items.Add(all[a]);
+                    if (string.Equals(all[a].Key, currentKey, StringComparison.OrdinalIgnoreCase)) selected = a;
+                }
+                if (cmb.Items.Count > 0) cmb.SelectedIndex = selected;
+                _cmbTopActions[i] = cmb;
+                grpTop.Controls.Add(cmb);
+            }
+            UpdateTopActionControls();
+
             // ---- Response ----
-            GroupBox grpResponse = MakeGroup("Touch response", 246, 114);
+            GroupBox grpResponse = MakeGroup("Touch response", 362, 114);
 
             int sensitivityValue = (int)Math.Round(config.Sensitivity * 100.0);
             _tbSensitivity = MakeTrackBar(20, 300, 5, 25, sensitivityValue, 26);
@@ -144,7 +199,7 @@ namespace SideSlide
             AddRow(grpResponse, "Start distance", 82, _tbActivation, _lblActivation);
 
             // ---- On-screen display ----
-            GroupBox grpOsd = MakeGroup("On-screen display", 368, 96);
+            GroupBox grpOsd = MakeGroup("On-screen display", 484, 96);
 
             Label lblPosition = new Label();
             lblPosition.Text = "Position";
@@ -202,21 +257,21 @@ namespace SideSlide
             // ---- Bottom buttons ----
             Button btnReset = new Button();
             btnReset.Text = "Reset defaults";
-            btnReset.Location = new Point(S(16), S(480));
+            btnReset.Location = new Point(S(16), S(596));
             btnReset.Size = new Size(S(132), S(28));
             btnReset.Click += delegate { ResetDefaults(); };
             Controls.Add(btnReset);
 
             Button btnOk = new Button();
             btnOk.Text = "Save";
-            btnOk.Location = new Point(S(326), S(480));
+            btnOk.Location = new Point(S(326), S(596));
             btnOk.Size = new Size(S(66), S(28));
             btnOk.DialogResult = DialogResult.OK;
             Controls.Add(btnOk);
 
             Button btnCancel = new Button();
             btnCancel.Text = "Cancel";
-            btnCancel.Location = new Point(S(400), S(480));
+            btnCancel.Location = new Point(S(400), S(596));
             btnCancel.Size = new Size(S(64), S(28));
             btnCancel.DialogResult = DialogResult.Cancel;
             Controls.Add(btnCancel);
@@ -251,6 +306,37 @@ namespace SideSlide
             config.ActivationDistance = _tbActivation.Value / 100.0;
             config.OsdAtTop = _cmbPosition.SelectedIndex == 1;
             config.OsdDurationMs = SelectedOsdDurationMs;
+            config.TopActionsEnabled = _chkTopActions.Checked;
+            for (int i = 0; i < _cmbTopActions.Length; i++)
+            {
+                QuickAction action = _cmbTopActions[i].SelectedItem as QuickAction;
+                config.SetTopAction(i, action != null ? action.Key : QuickActions.None);
+            }
+        }
+
+        private void UpdateTopActionControls()
+        {
+            bool on = _chkTopActions != null && _chkTopActions.Checked;
+            for (int i = 0; i < _cmbTopActions.Length; i++)
+            {
+                if (_cmbTopActions[i] != null) _cmbTopActions[i].Enabled = on;
+            }
+        }
+
+        private void SelectTopAction(int index, string key)
+        {
+            ComboBox cmb = _cmbTopActions[index];
+            if (cmb == null) return;
+            for (int a = 0; a < cmb.Items.Count; a++)
+            {
+                QuickAction action = cmb.Items[a] as QuickAction;
+                if (action != null && string.Equals(action.Key, key, StringComparison.OrdinalIgnoreCase))
+                {
+                    cmb.SelectedIndex = a;
+                    return;
+                }
+            }
+            if (cmb.Items.Count > 0) cmb.SelectedIndex = 0;
         }
 
         private void ResetDefaults()
@@ -266,6 +352,11 @@ namespace SideSlide
             _tbActivation.Value = (int)Math.Round(DefaultActivationDistance * 100.0);
             _tbDuration.Value = DefaultOsdDurationMs;
             _cmbPosition.SelectedIndex = 0;
+            _chkTopActions.Checked = true;
+            SelectTopAction(0, QuickActions.MicMute);
+            SelectTopAction(1, QuickActions.Screenshot);
+            SelectTopAction(2, QuickActions.Copy);
+            SelectTopAction(3, QuickActions.Paste);
             // "Start with Windows" is intentionally left as the user had it.
         }
 

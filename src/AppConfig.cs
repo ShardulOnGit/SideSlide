@@ -20,6 +20,12 @@ namespace SideSlide
         public bool MuteAtZero = true;
         public bool OsdAtTop = false;
         public int OsdDurationMs = 1300;
+        // Top-strip action picker. Enabled by default with the four most useful actions.
+        public bool TopActionsEnabled = true;
+        public string TopAction1 = QuickActions.MicMute;
+        public string TopAction2 = QuickActions.Screenshot;
+        public string TopAction3 = QuickActions.Copy;
+        public string TopAction4 = QuickActions.Paste;
 
         public static AppConfig Load()
         {
@@ -54,6 +60,11 @@ namespace SideSlide
                             case "mute_at_zero": c.MuteAtZero = ParseBool(val, c.MuteAtZero); break;
                             case "osd_position": c.OsdAtTop = ParseOsdPosition(val, c.OsdAtTop); break;
                             case "osd_duration_ms": c.OsdDurationMs = ClampInt(ParseInt(val, c.OsdDurationMs), 400, 5000); break;
+                            case "top_actions_enabled": c.TopActionsEnabled = ParseBool(val, c.TopActionsEnabled); break;
+                            case "top_action_1": c.TopAction1 = QuickActions.Normalize(val, c.TopAction1); break;
+                            case "top_action_2": c.TopAction2 = QuickActions.Normalize(val, c.TopAction2); break;
+                            case "top_action_3": c.TopAction3 = QuickActions.Normalize(val, c.TopAction3); break;
+                            case "top_action_4": c.TopAction4 = QuickActions.Normalize(val, c.TopAction4); break;
                         }
                     }
                 }
@@ -96,6 +107,11 @@ namespace SideSlide
                 sb.AppendLine("mute_at_zero=" + BoolText(MuteAtZero));
                 sb.AppendLine("osd_position=" + (OsdAtTop ? "top" : "bottom"));
                 sb.AppendLine("osd_duration_ms=" + OsdDurationMs);
+                sb.AppendLine("top_actions_enabled=" + BoolText(TopActionsEnabled));
+                sb.AppendLine("top_action_1=" + TopAction1);
+                sb.AppendLine("top_action_2=" + TopAction2);
+                sb.AppendLine("top_action_3=" + TopAction3);
+                sb.AppendLine("top_action_4=" + TopAction4);
                 sb.AppendLine("tip_shown=" + BoolText(TipShown));
                 File.WriteAllText(AppPaths.SettingsFile, sb.ToString(), new UTF8Encoding(false));
             }
@@ -120,6 +136,37 @@ namespace SideSlide
             MuteAtZero = other.MuteAtZero;
             OsdAtTop = other.OsdAtTop;
             OsdDurationMs = other.OsdDurationMs;
+            TopActionsEnabled = other.TopActionsEnabled;
+            TopAction1 = other.TopAction1;
+            TopAction2 = other.TopAction2;
+            TopAction3 = other.TopAction3;
+            TopAction4 = other.TopAction4;
+        }
+
+        /// <summary>Action key configured for a picker slot (0..3), or "none".</summary>
+        public string TopActionAt(int index)
+        {
+            switch (index)
+            {
+                case 0: return TopAction1;
+                case 1: return TopAction2;
+                case 2: return TopAction3;
+                case 3: return TopAction4;
+                default: return QuickActions.None;
+            }
+        }
+
+        /// <summary>Sets a picker slot to a known action key (unknown keys become "none").</summary>
+        public void SetTopAction(int index, string key)
+        {
+            key = QuickActions.Normalize(key, QuickActions.None);
+            switch (index)
+            {
+                case 0: TopAction1 = key; break;
+                case 1: TopAction2 = key; break;
+                case 2: TopAction3 = key; break;
+                case 3: TopAction4 = key; break;
+            }
         }
 
         private static bool ParseBool(string s, bool fallback)

@@ -397,7 +397,10 @@ namespace SideSlide
                 "- Two or more fingers are left untouched for normal Windows touchpad gestures.\r\n" +
                 "- Slow slides give finer steps (adaptive fine control); quick slides stay fast.\r\n" +
                 "- Sliding volume to 0% mutes the device; sliding back up unmutes.\r\n" +
-                "- While sliding, the pointer is held in place (can be turned off in the menu).\r\n\r\n" +
+                "- Top strip: swipe one finger left or right along the top of the touchpad to open the action picker,\r\n" +
+                "  slide to highlight one of the four actions, then lift your finger to run it.\r\n" +
+                "- While sliding or picking, the pointer is held in place (can be turned off in the menu).\r\n" +
+                "- The four top-strip actions can be changed in Settings...\r\n\r\n" +
                 "Settings: " + AppPaths.SettingsFile + "\r\n" +
                 "Auto-start: " + (AutoStart.IsEnabled() ? "enabled (starts silently at sign-in)" : "disabled") + "\r\n" +
                 "Log: " + AppPaths.LogFile + "\r\n\r\n" +
