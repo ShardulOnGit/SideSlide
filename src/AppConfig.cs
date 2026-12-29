@@ -20,12 +20,13 @@ namespace SideSlide
         public bool MuteAtZero = true;
         public bool OsdAtTop = false;
         public int OsdDurationMs = 1300;
-        // Top-strip action picker. Enabled by default with the four most useful actions.
+        // Top-strip action picker. Enabled by default with five useful actions.
         public bool TopActionsEnabled = true;
         public string TopAction1 = QuickActions.MicMute;
         public string TopAction2 = QuickActions.Screenshot;
         public string TopAction3 = QuickActions.Copy;
         public string TopAction4 = QuickActions.Paste;
+        public string TopAction5 = QuickActions.SelectAll;
 
         public static AppConfig Load()
         {
@@ -65,6 +66,7 @@ namespace SideSlide
                             case "top_action_2": c.TopAction2 = QuickActions.Normalize(val, c.TopAction2); break;
                             case "top_action_3": c.TopAction3 = QuickActions.Normalize(val, c.TopAction3); break;
                             case "top_action_4": c.TopAction4 = QuickActions.Normalize(val, c.TopAction4); break;
+                            case "top_action_5": c.TopAction5 = QuickActions.Normalize(val, c.TopAction5); break;
                         }
                     }
                 }
@@ -112,6 +114,7 @@ namespace SideSlide
                 sb.AppendLine("top_action_2=" + TopAction2);
                 sb.AppendLine("top_action_3=" + TopAction3);
                 sb.AppendLine("top_action_4=" + TopAction4);
+                sb.AppendLine("top_action_5=" + TopAction5);
                 sb.AppendLine("tip_shown=" + BoolText(TipShown));
                 File.WriteAllText(AppPaths.SettingsFile, sb.ToString(), new UTF8Encoding(false));
             }
@@ -141,9 +144,10 @@ namespace SideSlide
             TopAction2 = other.TopAction2;
             TopAction3 = other.TopAction3;
             TopAction4 = other.TopAction4;
+            TopAction5 = other.TopAction5;
         }
 
-        /// <summary>Action key configured for a picker slot (0..3), or "none".</summary>
+        /// <summary>Action key configured for a picker slot (0..4), or "none".</summary>
         public string TopActionAt(int index)
         {
             switch (index)
@@ -152,6 +156,7 @@ namespace SideSlide
                 case 1: return TopAction2;
                 case 2: return TopAction3;
                 case 3: return TopAction4;
+                case 4: return TopAction5;
                 default: return QuickActions.None;
             }
         }
@@ -166,6 +171,7 @@ namespace SideSlide
                 case 1: TopAction2 = key; break;
                 case 2: TopAction3 = key; break;
                 case 3: TopAction4 = key; break;
+                case 4: TopAction5 = key; break;
             }
         }
 

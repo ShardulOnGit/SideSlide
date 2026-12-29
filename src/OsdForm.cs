@@ -247,7 +247,7 @@ namespace SideSlide
 
         /// <summary>
         /// Shows the picker HUD at the bottom of the primary screen, at the same place as the
-        /// native volume OSD. <paramref name="actionKeys"/> are the four action keys shown
+        /// native volume OSD. <paramref name="actionKeys"/> are the action keys shown
         /// left to right; <paramref name="selectedIndex"/> is the initially highlighted slot.
         /// </summary>
         public void ShowPicker(string[] actionKeys, int selectedIndex)

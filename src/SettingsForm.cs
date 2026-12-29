@@ -33,7 +33,7 @@ namespace SideSlide
         private readonly CheckBox _chkMuteZero;
         private readonly CheckBox _chkAutoStart;
         private readonly CheckBox _chkTopActions;
-        private readonly ComboBox[] _cmbTopActions = new ComboBox[4];
+        private readonly ComboBox[] _cmbTopActions = new ComboBox[5];
 
         private readonly TrackBar _tbSensitivity;
         private readonly TrackBar _tbEdgeWidth;
@@ -63,10 +63,10 @@ namespace SideSlide
             AutoScaleMode = AutoScaleMode.None;
             Font = new Font("Segoe UI", 9f);
             BackColor = Color.White;
-            // Layout is 480 x 634 logical pixels. On small or heavily scaled screens the window
+            // Layout is 480 x 662 logical pixels. On small or heavily scaled screens the window
             // is clamped to the working area and scrolls instead of running off screen.
             const int desiredWidth = 480;
-            const int desiredHeight = 634;
+            const int desiredHeight = 662;
             int maxHeight = Screen.PrimaryScreen.WorkingArea.Height - S(48);
             if (maxHeight < S(320)) maxHeight = S(320);
             if (S(desiredHeight) > maxHeight)
@@ -128,14 +128,14 @@ namespace SideSlide
             grpControls.Controls.Add(_chkAutoStart);
 
             // ---- Top-strip actions ----
-            GroupBox grpTop = MakeGroup("Top-strip actions", 246, 108);
+            GroupBox grpTop = MakeGroup("Top-strip actions", 246, 136);
 
             _chkTopActions = MakeCheck("Enable top-strip action picker (swipe left/right along the top)", 22);
             _chkTopActions.Checked = config.TopActionsEnabled;
             _chkTopActions.CheckedChanged += delegate { UpdateTopActionControls(); };
             grpTop.Controls.Add(_chkTopActions);
 
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < _cmbTopActions.Length; i++)
             {
                 int col = i % 2;
                 int row = i / 2;
@@ -166,7 +166,7 @@ namespace SideSlide
             UpdateTopActionControls();
 
             // ---- Response ----
-            GroupBox grpResponse = MakeGroup("Touch response", 362, 114);
+            GroupBox grpResponse = MakeGroup("Touch response", 390, 114);
 
             int sensitivityValue = (int)Math.Round(config.Sensitivity * 100.0);
             _tbSensitivity = MakeTrackBar(20, 300, 5, 25, sensitivityValue, 26);
@@ -199,7 +199,7 @@ namespace SideSlide
             AddRow(grpResponse, "Start distance", 82, _tbActivation, _lblActivation);
 
             // ---- On-screen display ----
-            GroupBox grpOsd = MakeGroup("On-screen display", 484, 96);
+            GroupBox grpOsd = MakeGroup("On-screen display", 512, 96);
 
             Label lblPosition = new Label();
             lblPosition.Text = "Position";
@@ -257,21 +257,21 @@ namespace SideSlide
             // ---- Bottom buttons ----
             Button btnReset = new Button();
             btnReset.Text = "Reset defaults";
-            btnReset.Location = new Point(S(16), S(596));
+            btnReset.Location = new Point(S(16), S(624));
             btnReset.Size = new Size(S(132), S(28));
             btnReset.Click += delegate { ResetDefaults(); };
             Controls.Add(btnReset);
 
             Button btnOk = new Button();
             btnOk.Text = "Save";
-            btnOk.Location = new Point(S(326), S(596));
+            btnOk.Location = new Point(S(326), S(624));
             btnOk.Size = new Size(S(66), S(28));
             btnOk.DialogResult = DialogResult.OK;
             Controls.Add(btnOk);
 
             Button btnCancel = new Button();
             btnCancel.Text = "Cancel";
-            btnCancel.Location = new Point(S(400), S(596));
+            btnCancel.Location = new Point(S(400), S(624));
             btnCancel.Size = new Size(S(64), S(28));
             btnCancel.DialogResult = DialogResult.Cancel;
             Controls.Add(btnCancel);
@@ -357,6 +357,7 @@ namespace SideSlide
             SelectTopAction(1, QuickActions.Screenshot);
             SelectTopAction(2, QuickActions.Copy);
             SelectTopAction(3, QuickActions.Paste);
+            SelectTopAction(4, QuickActions.SelectAll);
             // "Start with Windows" is intentionally left as the user had it.
         }
 

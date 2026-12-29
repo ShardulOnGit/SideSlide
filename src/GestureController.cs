@@ -353,7 +353,8 @@ namespace SideSlide
                             _config.TopActionAt(0),
                             _config.TopActionAt(1),
                             _config.TopActionAt(2),
-                            _config.TopActionAt(3)
+                            _config.TopActionAt(3),
+                            _config.TopActionAt(4)
                         };
                         _pickerKeys = keys;
                         osd.ShowPicker(keys, index);

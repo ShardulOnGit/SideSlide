@@ -14,7 +14,7 @@ namespace SideSlide
     internal sealed class TopActionSettings
     {
         /// <summary>Number of slots in the picker (the pad is split into this many columns).</summary>
-        public int SlotCount = 4;
+        public int SlotCount = 5;
 
         /// <summary>Fraction of pad height at the very top that belongs to the picker strip.</summary>
         public double BandHeight = 0.18;

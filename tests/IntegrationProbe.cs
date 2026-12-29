@@ -178,7 +178,7 @@ namespace SideSlide
 
             // ---- top-strip picker routing (real touchpads report contact id 0 for one finger) ----
             // A touch that starts below the strip must not latch the picker against the next touch.
-            for (int i = 0; i < 4; i++) config.SetTopAction(i, QuickActions.None);
+            for (int i = 0; i < new TopActionSettings().SlotCount; i++) config.SetTopAction(i, QuickActions.None);
             config.TopActionsEnabled = true;
             double band = new TopActionSettings().BandHeight;
             controller.OnFrame(new TouchContact[] { new TouchContact(0, 0.50, band + 0.05) }, 1);

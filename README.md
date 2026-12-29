@@ -29,11 +29,11 @@ No admin rights, no drivers, no background services, no installer. One ~92 KB ex
 
 ### Top-strip action picker
 
-- Touch down in the **top ~18% of the pad** and swipe **left or right**: once you have moved ~5% of the pad width (mostly horizontally) a dark four-slot HUD slides in at the **bottom center of the screen, at the same height as the native Windows volume OSD**. The highlight follows your finger across the pad (left third → right edge), and **lifting your finger runs the highlighted action**.
+- Touch down in the **top ~18% of the pad** and swipe **left or right**: once you have moved ~5% of the pad width (mostly horizontally) a dark five-slot HUD slides in at the **bottom center of the screen, at the same height as the native Windows volume OSD**. The highlight follows your finger across the pad (left edge → right edge), and **lifting your finger runs the highlighted action**.
 - Just touching or moving vertically in the strip does nothing; lifting before the swipe opens the HUD does nothing. In the top corners the strip takes priority over the edge sliders.
 - The picker is **cancelled without running anything** by a second finger, a different contact, dropping the finger well below the strip, or if touch frames stop arriving for ~6 seconds (watchdog). The remaining contact is ignored until you lift your finger, so nothing else starts mid-gesture.
 - While the picker is open the pointer is held in place, exactly like a slider gesture. After the HUD closes, the chosen action runs on a background worker so touch input is never stalled; actions that need feedback (mic/speaker mute) show a short status pill in the same spot.
-- **Default slots**: `Mute mic` · `Screenshot` · `Copy` · `Paste`. All four are configurable in Settings → **Top-strip actions** (or in `settings.ini`):
+- **Default slots**: `Mute mic` · `Screenshot` · `Copy` · `Paste` · `Select all`. All five are configurable in Settings → **Top-strip actions** (or in `settings.ini`):
   - Mute mic (toggles the default communications microphone via Core Audio, falling back to the default capture device, and shows "Microphone muted"/"Microphone on")
   - Mute speakers, Play/Pause, Next track, Previous track
   - Copy, Paste, Cut, Undo, Redo, Select all, Clipboard history (Win+V), Emoji panel (Win+.)
@@ -44,7 +44,7 @@ Right-click the **tray icon** to change:
 - **Settings...** — opens a settings window with every option in one place:
   - Enable edge sliders, swap sides, invert slide direction, pin cursor
   - Adaptive fine control, mute at zero
-  - Top-strip action picker on/off and the four slot actions
+  - Top-strip action picker on/off and the five slot actions
   - Sensitivity (0.2x–3.0x), edge width (5–25%), start distance (1–8%)
   - OSD position (bottom/top) and visible time (0.4–5.0 s) with a **Preview OSD** button
   - Start with Windows; **Save** applies everything and writes `settings.ini`, **Cancel** discards edits, **Reset defaults** restores defaults in the dialog
@@ -86,7 +86,8 @@ top_actions_enabled=true        # top-strip action picker on/off
 top_action_1=mic_mute           # leftmost slot
 top_action_2=screenshot
 top_action_3=copy
-top_action_4=paste              # rightmost slot
+top_action_4=paste
+top_action_5=select_all         # rightmost slot
 tip_shown=true
 ```
 
@@ -143,14 +144,14 @@ What the checks cover:
   inward drift, multi-finger cancellation/suppression, id swaps, reset, boundaries, direction, sensitivity, and
   adaptive fine control (slow slides use the 0.4x gain, fast slides keep full sensitivity, off by default).
 - `tests\TopActionEngineTests.cs` — 58 assertions for the top-strip picker: opening threshold and horizontal bias,
-  vertical moves and taps doing nothing, absolute four-slot mapping with hysteresis, lift-to-commit, second finger /
+  vertical moves and taps doing nothing, absolute five-slot mapping with hysteresis, lift-to-commit, second finger /
   id swap / downward drift / timeout cancellation with suppression until release, band boundary and edge starts.
 - `tests\IntegrationProbe.cs` (`-Probe`) — 14 assertions: feeds synthetic touch frames through the real
   `GestureController` → `BrightnessController`/`VolumeController` → OSD, verifies the actual system values change by the
   expected amount, the OSD becomes visible, the original values are restored, and mute-at-zero mutes at 0%, unmutes when
   sliding up from 0%, leaves a separately set mute alone above 0%, and restores the original volume and mute state; also
   checks that a touch below the top strip does not block a later top-strip swipe from the same contact id.
-- Additional harnesses (not committed; run during development) covered the settings dialog with the four picker slots,
+- Additional harnesses (not committed; run during development) covered the settings dialog with the five picker slots,
   picker HUD placement and rendering at 150% DPI, cursor pin/cancel/timeout/reset wiring, end-to-end commit → worker →
   toast, speaker mute, and the injected key chords.
 
