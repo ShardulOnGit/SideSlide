@@ -1,0 +1,434 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Reflection;
+using System.Windows.Forms;
+
+namespace SideSlide
+{
+    /// <summary>
+    /// Owns the tray icon, context menu, touchpad reader, watchdog timer and all
+    /// controllers. Lives on the UI thread for the lifetime of the app.
+    /// </summary>
+    internal sealed class TrayContext : ApplicationContext
+    {
+        private readonly AppConfig _config;
+        private readonly GestureSettings _settings;
+        private readonly VolumeController _volume;
+        private readonly BrightnessController _brightness;
+        private readonly OsdForm _osd;
+        private readonly TouchpadReader _reader;
+        private readonly GestureController _controller;
+        private readonly string _exePath;
+
+        private readonly NotifyIcon _tray;
+        private readonly ContextMenuStrip _menu;
+        private readonly Icon _icon;
+        private readonly IntPtr _iconHandle;
+        private readonly Bitmap _iconBitmap;
+
+        private readonly ToolStripMenuItem _miEnabled;
+        private readonly ToolStripMenuItem _miSwap;
+        private readonly ToolStripMenuItem _miInvert;
+        private readonly ToolStripMenuItem _miPin;
+        private readonly ToolStripMenuItem _miAutoStart;
+        private readonly ToolStripMenuItem[] _sensitivityItems;
+
+        private readonly Timer _watchdog;
+        private readonly Timer _firstTipTimer;
+        private readonly bool _firstRunTip;
+
+        private int _restartAttempts;
+        private int _lastRestartTick;
+        private int _readerStartedTick;
+        private int _lastTrimTick;
+        private bool _disposed;
+
+        public TrayContext(AppConfig config, VolumeController volume, BrightnessController brightness, OsdForm osd,
+            bool background)
+        {
+            _config = config;
+            _volume = volume;
+            _brightness = brightness;
+            _osd = osd;
+            _exePath = Assembly.GetExecutingAssembly().Location;
+
+            _settings = new GestureSettings();
+            _settings.Sensitivity = _config.Sensitivity;
+            _settings.EdgeWidth = _config.EdgeWidth;
+            _settings.ActivationDistance = _config.ActivationDistance;
+
+            _controller = new GestureController(_config, _settings, _volume, _brightness, _osd);
+
+            _reader = new TouchpadReader();
+            _reader.FrameHandler = _controller.OnFrame;
+
+            // ---- Tray icon ----
+            _icon = CreateAppIcon(out _iconHandle, out _iconBitmap);
+            _menu = new ContextMenuStrip();
+
+            _miEnabled = new ToolStripMenuItem("Enabled", null, OnToggleEnabled);
+            _miSwap = new ToolStripMenuItem("Swap sides (left = volume, right = brightness)", null, OnToggleSwap);
+            _miInvert = new ToolStripMenuItem("Invert slide direction", null, OnToggleInvert);
+            _miPin = new ToolStripMenuItem("Pin cursor while sliding", null, OnTogglePin);
+
+            ToolStripMenuItem miSensitivity = new ToolStripMenuItem("Sensitivity");
+            double[] levels = new double[] { 0.5, 0.75, 1.0, 1.5, 2.0 };
+            _sensitivityItems = new ToolStripMenuItem[levels.Length];
+            for (int i = 0; i < levels.Length; i++)
+            {
+                double level = levels[i];
+                ToolStripMenuItem item = new ToolStripMenuItem(level.ToString("0.##") + "x", null,
+                    delegate { OnPickSensitivity(level); });
+                item.Tag = level;
+                _sensitivityItems[i] = item;
+                miSensitivity.DropDownItems.Add(item);
+            }
+
+            _miAutoStart = new ToolStripMenuItem("Start with Windows (sign-in)", null, OnToggleAutoStart);
+
+            _menu.Items.Add(_miEnabled);
+            _menu.Items.Add(new ToolStripSeparator());
+            _menu.Items.Add(_miSwap);
+            _menu.Items.Add(_miInvert);
+            _menu.Items.Add(_miPin);
+            _menu.Items.Add(miSensitivity);
+            _menu.Items.Add(_miAutoStart);
+            _menu.Items.Add(new ToolStripSeparator());
+            _menu.Items.Add(new ToolStripMenuItem("How to use", null, delegate { ShowHelp(); }));
+            _menu.Items.Add(new ToolStripMenuItem("Open settings file", null, OnOpenSettings));
+            _menu.Items.Add(new ToolStripMenuItem("Reload settings file", null, OnReloadSettings));
+            _menu.Items.Add(new ToolStripMenuItem("Open log folder", null, OnOpenLogFolder));
+            _menu.Items.Add(new ToolStripSeparator());
+            _menu.Items.Add(new ToolStripMenuItem("Exit", null, OnExit));
+
+            _tray = new NotifyIcon();
+            _tray.Icon = _icon;
+            _tray.Text = "SideSlide - touchpad edge sliders";
+            _tray.ContextMenuStrip = _menu;
+            _tray.Visible = true;
+            _tray.DoubleClick += delegate { ShowHelp(); };
+
+            // ---- First-run setup: enable auto-start silently and show one tip ----
+            if (!_config.TipShown)
+            {
+                try
+                {
+                    if (!AutoStart.IsEnabled())
+                        AutoStart.SetEnabled(true, _exePath);
+                    _config.TipShown = true;
+                    _config.Save();
+                    _firstRunTip = !background;
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn("First-run setup failed: " + ex.Message);
+                }
+            }
+            else if (AutoStart.IsEnabled())
+            {
+                AutoStart.EnsurePath(_exePath);
+            }
+
+            SyncMenu();
+
+            // ---- Start reading touchpad input ----
+            _controller.Reset();
+            _readerStartedTick = Environment.TickCount;
+            _reader.Start();
+            Log.Info("TrayContext: started, exe=" + _exePath + ", volumeAvailable=" + _volume.Available +
+                     ", brightnessAvailable=" + _brightness.Available + " (" + _brightness.BackendName + ")");
+
+            // ---- Watchdog: revive the touchpad reader if its thread ever dies ----
+            _lastTrimTick = Environment.TickCount;
+            _watchdog = new Timer();
+            _watchdog.Interval = 2000;
+            _watchdog.Tick += OnWatchdogTick;
+            _watchdog.Start();
+
+            if (_firstRunTip)
+            {
+                _firstTipTimer = new Timer();
+                _firstTipTimer.Interval = 900;
+                _firstTipTimer.Tick += delegate
+                {
+                    _firstTipTimer.Stop();
+                    try
+                    {
+                        _tray.ShowBalloonTip(6000, "SideSlide is running",
+                            "Slide one finger along the LEFT touchpad edge for brightness, or the RIGHT edge for volume.",
+                            ToolTipIcon.Info);
+                    }
+                    catch (Exception)
+                    {
+                    }
+                };
+                _firstTipTimer.Start();
+            }
+        }
+
+        // ---- Tray icon ----
+        private static Icon CreateAppIcon(out IntPtr handle, out Bitmap bitmap)
+        {
+            Bitmap bmp = new Bitmap(32, 32);
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.Clear(Color.Transparent);
+
+                using (GraphicsPath path = RoundedRect(new Rectangle(1, 1, 30, 30), 8))
+                using (SolidBrush bg = new SolidBrush(Color.FromArgb(30, 30, 36)))
+                {
+                    g.FillPath(bg, path);
+                }
+                using (SolidBrush amber = new SolidBrush(Color.FromArgb(255, 190, 60)))
+                {
+                    g.FillRectangle(amber, 5, 7, 4, 18);
+                }
+                using (SolidBrush blue = new SolidBrush(Color.FromArgb(90, 170, 255)))
+                {
+                    g.FillRectangle(blue, 23, 7, 4, 18);
+                }
+                using (Pen line = new Pen(Color.White, 2f))
+                {
+                    g.DrawLine(line, 13, 10, 19, 10);
+                    g.DrawLine(line, 13, 16, 19, 16);
+                    g.DrawLine(line, 13, 22, 19, 22);
+                }
+            }
+            handle = bmp.GetHicon();
+            bitmap = bmp;
+            return Icon.FromHandle(handle);
+        }
+
+        private static GraphicsPath RoundedRect(Rectangle r, int radius)
+        {
+            int d = radius * 2;
+            GraphicsPath path = new GraphicsPath();
+            path.AddArc(r.X, r.Y, d, d, 180, 90);
+            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        // ---- Menu handlers ----
+        private void OnToggleEnabled(object sender, EventArgs e)
+        {
+            _config.Enabled = !_config.Enabled;
+            _config.Save();
+            if (!_config.Enabled) _controller.Reset();
+            SyncMenu();
+            Log.Info("Enabled=" + _config.Enabled);
+        }
+
+        private void OnToggleSwap(object sender, EventArgs e)
+        {
+            _config.SwapSides = !_config.SwapSides;
+            _config.Save();
+            SyncMenu();
+            Log.Info("SwapSides=" + _config.SwapSides);
+        }
+
+        private void OnToggleInvert(object sender, EventArgs e)
+        {
+            _config.InvertDirection = !_config.InvertDirection;
+            _config.Save();
+            SyncMenu();
+            Log.Info("InvertDirection=" + _config.InvertDirection);
+        }
+
+        private void OnTogglePin(object sender, EventArgs e)
+        {
+            _config.PinCursor = !_config.PinCursor;
+            _config.Save();
+            SyncMenu();
+            Log.Info("PinCursor=" + _config.PinCursor);
+        }
+
+        private void OnPickSensitivity(double level)
+        {
+            _config.Sensitivity = level;
+            _settings.Sensitivity = level;
+            _config.Save();
+            SyncMenu();
+            Log.Info("Sensitivity=" + level);
+        }
+
+        private void OnToggleAutoStart(object sender, EventArgs e)
+        {
+            bool want = !AutoStart.IsEnabled();
+            if (!AutoStart.SetEnabled(want, _exePath))
+            {
+                try
+                {
+                    _tray.ShowBalloonTip(4000, "SideSlide", "Could not update the auto-start setting. See the log for details.",
+                        ToolTipIcon.Warning);
+                }
+                catch (Exception)
+                {
+                }
+            }
+            SyncMenu();
+        }
+
+        private void OnReloadSettings(object sender, EventArgs e)
+        {
+            try
+            {
+                AppConfig fresh = AppConfig.Load();
+                _config.CopyFrom(fresh);
+                ApplySettings();
+                SyncMenu();
+                _controller.Reset();
+                Log.Info("Settings reloaded from file");
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Reload settings failed", ex);
+            }
+        }
+
+        private void OnOpenSettings(object sender, EventArgs e)
+        {
+            try
+            {
+                if (!File.Exists(AppPaths.SettingsFile)) _config.Save();
+                Process.Start(new ProcessStartInfo("notepad.exe", "\"" + AppPaths.SettingsFile + "\""));
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Open settings failed", ex);
+            }
+        }
+
+        private void OnOpenLogFolder(object sender, EventArgs e)
+        {
+            try
+            {
+                Directory.CreateDirectory(AppPaths.LogDir);
+                Process.Start(new ProcessStartInfo("explorer.exe", "\"" + AppPaths.LogDir + "\""));
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Open log folder failed", ex);
+            }
+        }
+
+        private void OnExit(object sender, EventArgs e)
+        {
+            Log.Info("Exit requested from tray menu");
+            ExitThread();
+        }
+
+        private void ShowHelp()
+        {
+            string text =
+                "SideSlide - touchpad edge sliders\r\n\r\n" +
+                "Brightness: slide one finger up or down along the LEFT edge of the touchpad.\r\n" +
+                "Volume: slide one finger up or down along the RIGHT edge of the touchpad.\r\n\r\n" +
+                "- Slide up to increase, slide down to decrease.\r\n" +
+                "- A slide starts only after a short vertical move inside the outer edge zone.\r\n" +
+                "- Two or more fingers are left untouched for normal Windows touchpad gestures.\r\n" +
+                "- While sliding, the pointer is held in place (can be turned off in the menu).\r\n\r\n" +
+                "Settings: " + AppPaths.SettingsFile + "\r\n" +
+                "Auto-start: " + (AutoStart.IsEnabled() ? "enabled (starts silently at sign-in)" : "disabled") + "\r\n" +
+                "Log: " + AppPaths.LogFile + "\r\n\r\n" +
+                "Right-click the tray icon to change the side assignment, direction, sensitivity or auto-start.";
+            MessageBox.Show(text, "SideSlide", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void ApplySettings()
+        {
+            _settings.Sensitivity = _config.Sensitivity;
+            _settings.EdgeWidth = _config.EdgeWidth;
+            _settings.ActivationDistance = _config.ActivationDistance;
+        }
+
+        private void SyncMenu()
+        {
+            _miEnabled.Checked = _config.Enabled;
+            _miSwap.Checked = _config.SwapSides;
+            _miInvert.Checked = _config.InvertDirection;
+            _miPin.Checked = _config.PinCursor;
+            try { _miAutoStart.Checked = AutoStart.IsEnabled(); }
+            catch (Exception) { _miAutoStart.Checked = false; }
+            for (int i = 0; i < _sensitivityItems.Length; i++)
+            {
+                double level = (double)_sensitivityItems[i].Tag;
+                _sensitivityItems[i].Checked = Math.Abs(level - _config.Sensitivity) < 0.001;
+            }
+        }
+
+        // ---- Watchdog ----
+        private void OnWatchdogTick(object sender, EventArgs e)
+        {
+            if (_disposed) return;
+            int now = Environment.TickCount;
+
+            // Keep the idle footprint tiny: while no OSD is on screen, let Windows page out
+            // the working set every ~20 s. Pages fault back in on the next gesture.
+            if (!_osd.Visible && unchecked(now - _lastTrimTick) >= 20000)
+            {
+                _lastTrimTick = now;
+                NativeMethods.TrimWorkingSet();
+            }
+
+            if (_reader.IsAlive)
+            {
+                // A reader that stays up for a minute is healthy: reset the backoff.
+                if (_restartAttempts != 0 && unchecked(now - _readerStartedTick) >= 60000)
+                    _restartAttempts = 0;
+                return;
+            }
+
+            int delayMs = _restartAttempts < 3
+                ? 2000 * (_restartAttempts + 1)
+                : Math.Min(30000, 2000 * (_restartAttempts + 1));
+            if (_lastRestartTick != 0 && unchecked(now - _lastRestartTick) < delayMs) return;
+
+            _lastRestartTick = now;
+            _restartAttempts++;
+            if (_restartAttempts <= 3 || _restartAttempts % 10 == 0)
+                Log.Warn("Watchdog: touchpad reader is not running, restarting (attempt " + _restartAttempts + ")");
+            _controller.Reset();
+            _readerStartedTick = now;
+            _reader.Start();
+        }
+
+        // ---- Shutdown ----
+        protected override void Dispose(bool disposing)
+        {
+            if (_disposed)
+            {
+                base.Dispose(disposing);
+                return;
+            }
+            _disposed = true;
+
+            if (disposing)
+            {
+                try { _watchdog.Stop(); _watchdog.Dispose(); } catch { }
+                if (_firstTipTimer != null)
+                {
+                    try { _firstTipTimer.Stop(); _firstTipTimer.Dispose(); } catch { }
+                }
+                try { _tray.Visible = false; _tray.Dispose(); } catch { }
+                try { _controller.Reset(); } catch { }
+                try { _reader.Stop(); } catch { }
+                try { _volume.Dispose(); } catch { }
+                try { _brightness.Dispose(); } catch { }
+                try { _osd.Close(); _osd.Dispose(); } catch { }
+                try { _menu.Dispose(); } catch { }
+                try { _icon.Dispose(); } catch { }
+                try { if (_iconHandle != IntPtr.Zero) NativeMethods.DestroyIcon(_iconHandle); } catch { }
+                try { _iconBitmap.Dispose(); } catch { }
+            }
+
+            base.Dispose(disposing);
+        }
+    }
+}

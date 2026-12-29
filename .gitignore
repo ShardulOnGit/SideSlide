@@ -1,0 +1,15 @@
+# Build output
+dist/
+build/
+bin/
+obj/
+
+# Generated test executables
+tests/*.exe
+tests/*.pdb
+
+# Compiler / IDE artifacts
+*.pdb
+*.user
+*.suo
+.vs/
