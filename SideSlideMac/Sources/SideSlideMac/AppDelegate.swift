@@ -222,11 +222,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupMenuBar()
+        // Initialize brightness manager early to detect displays
+        _ = BrightnessManager.shared
         gestureManager = GestureManager(config: config)
         gestureManager.start()
 
         NotificationCenter.default.addObserver(forName: .openSettings, object: nil, queue: .main) { _ in
             self.showSettings()
+        }
+
+        // Listen for display configuration changes
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
+            BrightnessManager.shared.refreshDisplays()
         }
     }
 

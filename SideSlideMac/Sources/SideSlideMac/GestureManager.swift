@@ -124,9 +124,11 @@ final class GestureManager {
 
         var zone: Zone = .none
         if point.x < edgeThreshold {
-            zone = config.swapSides ? .right : .left
-        } else if point.x > screenWidth - edgeThreshold {
+            // Left edge: default = brightness, swapped = volume
             zone = config.swapSides ? .left : .right
+        } else if point.x > screenWidth - edgeThreshold {
+            // Right edge: default = volume, swapped = brightness
+            zone = config.swapSides ? .right : .left
         } else if point.y > screenHeight - topThreshold && config.topActionsEnabled {
             zone = .top
         }
@@ -164,11 +166,11 @@ final class GestureManager {
 
         switch g.zone {
         case .left:
-            // Volume control (vertical)
+            // Volume control (vertical) — right edge by default
             let delta = -deltaY * sensitivity * 0.5
             adjustVolume(by: delta)
         case .right:
-            // Brightness control (vertical)
+            // Brightness control (vertical) — left edge by default
             let delta = -deltaY * sensitivity * 0.5
             adjustBrightness(by: delta)
         case .top:
@@ -213,12 +215,9 @@ final class GestureManager {
     }
 
     private func adjustBrightness(by delta: Double) {
-        // Brightness control requires external tool or AppleScript
-        let script = """
-        osascript -e 'tell application "System Events" to key code 144' -- brightness up
-        """
-        // Simplified - real implementation would use IOKit or monitorcontrol
-        showOSD("Brightness", value: 0.5)
+        BrightnessManager.shared.adjustBrightness(by: delta)
+        let value = BrightnessManager.shared.getBrightness()
+        showOSD("Brightness", value: value)
     }
 
     private func getCurrentVolume() -> Double {

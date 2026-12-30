@@ -32,6 +32,8 @@ final class SettingsViewController: NSViewController {
     private var durationSlider: NSSlider!
     private var durationLabel: NSTextField!
 
+    private var displayStatusLabel: NSTextField!
+
     private var topActionPopups: [NSPopUpButton] = []
     private var touchpadPreview: TouchpadPreviewView!
 
@@ -369,6 +371,33 @@ final class SettingsViewController: NSViewController {
         )
         content.addArrangedSubview(durRow)
 
+        // Display status & refresh
+        let displayRow = NSStackView()
+        displayRow.orientation = .horizontal
+        displayRow.spacing = 12
+        displayRow.alignment = .centerY
+
+        let displayLabel = NSTextField(labelWithString: "External Displays")
+        displayLabel.font = .systemFont(ofSize: 13)
+        displayLabel.widthAnchor.constraint(equalToConstant: 110).isActive = true
+
+        let refreshBtn = NSButton(title: "Refresh Displays", target: self, action: #selector(refreshDisplays))
+        refreshBtn.bezelStyle = .rounded
+        refreshBtn.controlSize = .regular
+        refreshBtn.translatesAutoresizingMaskIntoConstraints = false
+
+        displayStatusLabel = NSTextField(labelWithString: "Scanning…")
+        displayStatusLabel.font = .systemFont(ofSize: 12)
+        displayStatusLabel.textColor = .secondaryLabelColor
+
+        displayRow.addArrangedSubview(displayLabel)
+        displayRow.addArrangedSubview(refreshBtn)
+        displayRow.addArrangedSubview(displayStatusLabel)
+
+        content.addArrangedSubview(displayRow)
+
+        updateDisplayStatus()
+
         return makeCard(title: "Touch Response & On-Screen Display", content: content)
     }
 
@@ -600,6 +629,26 @@ final class SettingsViewController: NSViewController {
     @objc private func save() {
         onSave(config)
         view.window?.close()
+    }
+
+    @objc private func refreshDisplays() {
+        BrightnessManager.shared.refreshDisplays()
+        updateDisplayStatus()
+        touchpadPreview.needsDisplay = true
+    }
+
+    private func updateDisplayStatus() {
+        let builtIn = BrightnessManager.shared.builtInDisplays.count
+        let external = BrightnessManager.shared.externalDisplays.count
+        if builtIn > 0 && external > 0 {
+            displayStatusLabel.stringValue = "\(builtIn) built-in, \(external) external (DDC)"
+        } else if builtIn > 0 {
+            displayStatusLabel.stringValue = "\(builtIn) built-in display(s)"
+        } else if external > 0 {
+            displayStatusLabel.stringValue = "\(external) external display(s) via DDC"
+        } else {
+            displayStatusLabel.stringValue = "No displays detected"
+        }
     }
 
     // MARK: - Auto-start helpers
