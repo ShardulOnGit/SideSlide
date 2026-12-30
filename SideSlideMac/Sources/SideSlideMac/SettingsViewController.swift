@@ -617,6 +617,7 @@ final class SettingsViewController: NSViewController {
     }
 
     @objc private func resetDefaults() {
+        // No confirmation dialog - immediate reset (Cancel button exists for accidental clicks)
         config = AppConfig()
         populateControls()
         updatePreview()

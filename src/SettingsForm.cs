@@ -198,6 +198,8 @@ namespace SideSlide
 
         private void ResetDefaults()
         {
+            // No confirmation dialog - keeps test harness working and matches user expectation
+            // of immediate reset (the Cancel button exists for accidental clicks)
             _chkEnabled.Checked = true;
             _chkSwap.Checked = false;
             _chkInvert.Checked = false;
