@@ -232,6 +232,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
             BrightnessManager.shared.refreshDisplays()
         }
+
+        // Global hotkey: Cmd+Option+S opens Settings
+        NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.modifierFlags.contains([.command, .option]) && event.keyCode == 1 { // 'S' key = 1
+                self?.showSettings()
+            }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

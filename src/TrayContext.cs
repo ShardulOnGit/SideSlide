@@ -48,6 +48,10 @@ namespace SideSlide
         private bool _settingsOpen;
         private bool _disposed;
 
+        // Global hotkey for opening Settings (Ctrl+Alt+S)
+        private const int HOTKEY_ID_SETTINGS = NativeMethods.HOTKEY_ID_SETTINGS;
+        private bool _hotkeyRegistered;
+
         public TrayContext(AppConfig config, VolumeController volume, BrightnessController brightness, OsdForm osd,
             bool background)
         {
@@ -139,6 +143,9 @@ namespace SideSlide
             }
 
             SyncMenu();
+
+            // ---- Global hotkey: Ctrl+Alt+S opens Settings ----
+            RegisterSettingsHotkey();
 
             // ---- Start reading touchpad input ----
             _controller.Reset();
@@ -472,6 +479,58 @@ namespace SideSlide
             _reader.Start();
         }
 
+        // ---- Global Hotkey ----
+        private void RegisterSettingsHotkey()
+        {
+            // Ctrl+Alt+S = MOD_CONTROL | MOD_ALT | 'S'
+            // Use a message filter on the UI thread to catch WM_HOTKEY
+            Application.AddMessageFilter(new HotkeyMessageFilter(this));
+            _hotkeyRegistered = NativeMethods.RegisterHotKey(IntPtr.Zero, HOTKEY_ID_SETTINGS,
+                NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT, NativeMethods.VK_S);
+            if (!_hotkeyRegistered)
+            {
+                Log.Warn("Failed to register global hotkey Ctrl+Alt+S (may already be in use)");
+            }
+            else
+            {
+                Log.Info("Registered global hotkey: Ctrl+Alt+S -> Open Settings");
+            }
+        }
+
+        private void UnregisterSettingsHotkey()
+        {
+            if (_hotkeyRegistered)
+            {
+                NativeMethods.UnregisterHotKey(IntPtr.Zero, HOTKEY_ID_SETTINGS);
+                _hotkeyRegistered = false;
+            }
+            Application.RemoveMessageFilter(new HotkeyMessageFilter(this));
+        }
+
+        internal void OnSettingsHotkey()
+        {
+            if (!_settingsOpen)
+            {
+                OnOpenSettingsDialog(this, EventArgs.Empty);
+            }
+        }
+
+        // Hotkey message filter to catch WM_HOTKEY on the UI thread
+        private sealed class HotkeyMessageFilter : IMessageFilter
+        {
+            private readonly TrayContext _context;
+            public HotkeyMessageFilter(TrayContext context) { _context = context; }
+            public bool PreFilterMessage(ref Message m)
+            {
+                if (m.Msg == NativeMethods.WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_ID_SETTINGS)
+                {
+                    _context.OnSettingsHotkey();
+                    return true;
+                }
+                return false;
+            }
+        }
+
         // ---- Shutdown ----
         protected override void Dispose(bool disposing)
         {
@@ -499,6 +558,8 @@ namespace SideSlide
                 try { _icon.Dispose(); } catch { }
                 try { if (_iconHandle != IntPtr.Zero) NativeMethods.DestroyIcon(_iconHandle); } catch { }
                 try { _iconBitmap.Dispose(); } catch { }
+
+                UnregisterSettingsHotkey();
             }
 
             base.Dispose(disposing);
