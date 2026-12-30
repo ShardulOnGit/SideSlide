@@ -19,6 +19,8 @@ final class GestureManager {
 
     func updateConfig(_ newConfig: AppConfig) {
         config = newConfig
+        // Apply brightness overrides from config
+        BrightnessManager.shared.applyOverrides(newConfig.displayBrightnessOverrides)
     }
 
     func start() {

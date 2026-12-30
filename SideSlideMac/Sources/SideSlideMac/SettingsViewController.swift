@@ -32,6 +32,9 @@ final class SettingsViewController: NSViewController {
     private var durationSlider: NSSlider!
     private var durationLabel: NSTextField!
 
+    private var globalBrightnessSlider: NSSlider!
+    private var globalBrightnessLabel: NSTextField!
+
     private var displayStatusLabel: NSTextField!
 
     private var topActionPopups: [NSPopUpButton] = []
@@ -119,6 +122,9 @@ final class SettingsViewController: NSViewController {
 
         // Touch Response & OSD Section
         stackView.addArrangedSubview(makeResponseOSDSection())
+
+        // Display Brightness Section (per-monitor)
+        stackView.addArrangedSubview(makeDisplayBrightnessSection())
 
         // Footer Buttons
         stackView.addArrangedSubview(makeFooter())
@@ -401,6 +407,85 @@ final class SettingsViewController: NSViewController {
         return makeCard(title: "Touch Response & On-Screen Display", content: content)
     }
 
+    private func makeDisplayBrightnessSection() -> NSView {
+        let content = NSStackView()
+        content.orientation = .vertical
+        content.spacing = 12
+        content.alignment = .leading
+
+        let displayInfos = BrightnessManager.shared.getDisplayInfos()
+        
+        if displayInfos.isEmpty {
+            let label = NSTextField(labelWithString: "No displays detected")
+            label.font = .systemFont(ofSize: 13)
+            label.textColor = .secondaryLabelColor
+            content.addArrangedSubview(label)
+        } else {
+            // Global brightness slider (applies to all displays)
+            let globalRow = makeSliderRow(
+                title: "Brightness (all displays)",
+                min: 0.0, max: 1.0, step: 0.01,
+                value: BrightnessManager.shared.getBrightness(),
+                format: { "\(Int($0 * 100))%" },
+                slider: &globalBrightnessSlider,
+                label: &globalBrightnessLabel,
+                action: #selector(globalBrightnessChanged(_:))
+            )
+            content.addArrangedSubview(globalRow)
+
+            // Per-monitor brightness controls
+            let separator = NSBox()
+            separator.boxType = .separator
+            separator.translatesAutoresizingMaskIntoConstraints = false
+            separator.heightAnchor.constraint(equalToConstant: 1).isActive = true
+            content.addArrangedSubview(separator)
+
+            let perMonitorLabel = NSTextField(labelWithString: "Per-Monitor Brightness")
+            perMonitorLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+            perMonitorLabel.textColor = .secondaryLabelColor
+            content.addArrangedSubview(perMonitorLabel)
+
+            for info in displayInfos {
+                if !info.supportsDDC && !info.isBuiltIn { continue }
+                
+                let monitorRow = NSStackView()
+                monitorRow.orientation = .horizontal
+                monitorRow.spacing = 12
+                monitorRow.alignment = .centerY
+
+                let nameLabel = NSTextField(labelWithString: info.name)
+                nameLabel.font = .systemFont(ofSize: 13)
+                nameLabel.widthAnchor.constraint(equalToConstant: 110).isActive = true
+
+                let typeLabel = NSTextField(labelWithString: info.displayType)
+                typeLabel.font = .systemFont(ofSize: 11)
+                typeLabel.textColor = .tertiaryLabelColor
+                typeLabel.widthAnchor.constraint(equalToConstant: 120).isActive = true
+
+                let slider = NSSlider(value: BrightnessManager.shared.getBrightness(for: info.id),
+                                    minValue: 0.0, maxValue: 1.0, target: self, action: #selector(monitorBrightnessChanged(_:)))
+                slider.translatesAutoresizingMaskIntoConstraints = false
+                slider.widthAnchor.constraint(equalToConstant: 200).isActive = true
+                slider.identifier = NSUserInterfaceItemIdentifier(info.id)
+
+                let label = NSTextField(labelWithString: "\(Int(BrightnessManager.shared.getBrightness(for: info.id) * 100))%")
+                label.font = .systemFont(ofSize: 13, weight: .medium, design: .monospaced)
+                label.textColor = .controlAccentColor
+                label.widthAnchor.constraint(equalToConstant: 50).isActive = true
+                label.identifier = NSUserInterfaceItemIdentifier("label-\(info.id)")
+
+                monitorRow.addArrangedSubview(nameLabel)
+                monitorRow.addArrangedSubview(typeLabel)
+                monitorRow.addArrangedSubview(slider)
+                monitorRow.addArrangedSubview(label)
+
+                content.addArrangedSubview(monitorRow)
+            }
+        }
+
+        return makeCard(title: "Display Brightness", content: content)
+    }
+
     private func makeFooter() -> NSView {
         let container = NSView()
         container.translatesAutoresizingMaskIntoConstraints = false
@@ -534,6 +619,9 @@ final class SettingsViewController: NSViewController {
         }
 
         updateTopActionsEnabled()
+
+        // Apply saved per-monitor brightness overrides
+        BrightnessManager.shared.applyOverrides(config.displayBrightnessOverrides)
     }
 
     private func updatePreview() {
@@ -616,6 +704,35 @@ final class SettingsViewController: NSViewController {
         updatePreview()
     }
 
+    @objc private func globalBrightnessChanged(_ sender: NSSlider) {
+        let value = sender.doubleValue
+        globalBrightnessLabel.stringValue = "\(Int(value * 100))%"
+        BrightnessManager.shared.setBrightness(value)
+        
+        // Update per-monitor sliders to match
+        let displayInfos = BrightnessManager.shared.getDisplayInfos()
+        for info in displayInfos {
+            if let label = view.viewWithTag(1000 + info.id.hash) as? NSTextField,
+               let slider = view.viewWithTag(2000 + info.id.hash) as? NSSlider {
+                label.stringValue = "\(Int(value * 100))%"
+                slider.doubleValue = value
+            }
+        }
+        updatePreview()
+    }
+
+    @objc private func monitorBrightnessChanged(_ sender: NSSlider) {
+        guard let id = sender.identifier?.rawValue else { return }
+        let value = sender.doubleValue
+        
+        if let label = view.viewWithTag(1000 + id.hash) as? NSTextField {
+            label.stringValue = "\(Int(value * 100))%"
+        }
+        
+        BrightnessManager.shared.setBrightness(value, for: id)
+        updatePreview()
+    }
+
     @objc private func resetDefaults() {
         // No confirmation dialog - immediate reset (Cancel button exists for accidental clicks)
         config = AppConfig()
@@ -628,6 +745,8 @@ final class SettingsViewController: NSViewController {
     }
 
     @objc private func save() {
+        // Save current brightness overrides
+        config.displayBrightnessOverrides = BrightnessManager.shared.getOverrides()
         onSave(config)
         view.window?.close()
     }

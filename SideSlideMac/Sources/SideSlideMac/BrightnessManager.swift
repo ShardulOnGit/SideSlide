@@ -8,15 +8,34 @@ import IOKit.graphics
 import MonitorControl
 #endif
 
+// MARK: - Display Info
+
+/// Information about a connected display for UI and settings
+struct DisplayInfo: Identifiable, Hashable {
+    let id: String          // Unique identifier (IODisplayConnect service ID or MonitorControl UUID)
+    let name: String        // Human-readable name
+    let isBuiltIn: Bool     // True for built-in displays (MacBook screen, iMac panel)
+    let supportsDDC: Bool   // True if DDC/CI brightness control is available
+    
+    var displayType: String {
+        if isBuiltIn { return "Built-in" }
+        return supportsDDC ? "External (DDC/CI)" : "External (unsupported)"
+    }
+}
+
 // MARK: - Brightness Manager
 
 /// Unified brightness control for both built-in (IOKit) and external (DDC/CI via MonitorControl) displays.
+/// Supports per-monitor brightness settings.
 final class BrightnessManager {
     static let shared = BrightnessManager()
 
     private(set) var builtInDisplays: [BuiltInDisplay] = []
     private(set) var externalDisplays: [ExternalDisplay] = []
     private var allDisplays: [AnyDisplay] = []
+    
+    // Per-display brightness settings (persisted in AppConfig)
+    private var displayBrightnessOverrides: [String: Double] = [:]
 
     private init() {
         refreshDisplays()
@@ -28,27 +47,106 @@ final class BrightnessManager {
         externalDisplays = enumerateExternalDisplays()
         allDisplays = builtInDisplays.map { $0 as AnyDisplay } + externalDisplays.map { $0 as AnyDisplay }
         print("BrightnessManager: found \(builtInDisplays.count) built-in, \(externalDisplays.count) external display(s)")
+        
+        // Apply any saved overrides
+        applySavedOverrides()
     }
 
-    /// Get current brightness of the primary display (0.0–1.0).
+    /// Get list of all displays for UI
+    func getDisplayInfos() -> [DisplayInfo] {
+        var infos: [DisplayInfo] = []
+        
+        for display in builtInDisplays {
+            infos.append(DisplayInfo(
+                id: display.id,
+                name: display.name,
+                isBuiltIn: true,
+                supportsDDC: false
+            ))
+        }
+        
+        for display in externalDisplays {
+            infos.append(DisplayInfo(
+                id: display.id,
+                name: display.name,
+                isBuiltIn: false,
+                supportsDDC: true
+            ))
+        }
+        
+        return infos
+    }
+
+    /// Get current brightness of a specific display (0.0–1.0).
+    func getBrightness(for displayId: String) -> Double {
+        if let override = displayBrightnessOverrides[displayId] {
+            return override
+        }
+        guard let display = allDisplays.first(where: { $0.id == displayId }) else { return 0.5 }
+        return display.getBrightness()
+    }
+
+    /// Get current brightness of the primary display (0.0–1.0) - for backward compatibility.
     func getBrightness() -> Double {
         guard let primary = allDisplays.first else { return 0.5 }
+        if let override = displayBrightnessOverrides[primary.id] {
+            return override
+        }
         return primary.getBrightness()
     }
 
-    /// Set brightness on all displays (0.0–1.0).
+    /// Set brightness on a specific display (0.0–1.0).
+    func setBrightness(_ value: Double, for displayId: String) {
+        let clamped = max(0.0, min(1.0, value))
+        displayBrightnessOverrides[displayId] = clamped
+        
+        if let display = allDisplays.first(where: { $0.id == displayId }) {
+            display.setBrightness(clamped)
+        }
+    }
+
+    /// Set brightness on all displays (0.0–1.0) - applies same value to all.
     func setBrightness(_ value: Double) {
         let clamped = max(0.0, min(1.0, value))
         for display in allDisplays {
             display.setBrightness(clamped)
         }
+        // Clear overrides when setting globally
+        displayBrightnessOverrides.removeAll()
     }
 
-    /// Adjust brightness by delta (-1.0 to 1.0).
+    /// Adjust brightness by delta (-1.0 to 1.0) on all displays.
     func adjustBrightness(by delta: Double) {
-        let current = getBrightness()
-        let newValue = max(0.0, min(1.0, current + delta))
-        setBrightness(newValue)
+        // If we have per-display overrides, adjust each; otherwise adjust all uniformly
+        if displayBrightnessOverrides.isEmpty {
+            let current = getBrightness()
+            let newValue = max(0.0, min(1.0, current + delta))
+            setBrightness(newValue)
+        } else {
+            for (id, current) in displayBrightnessOverrides {
+                let newValue = max(0.0, min(1.0, current + delta))
+                setBrightness(newValue, for: id)
+            }
+        }
+    }
+    
+    /// Apply saved brightness overrides from config
+    func applyOverrides(_ overrides: [String: Double]) {
+        displayBrightnessOverrides = overrides
+        applySavedOverrides()
+    }
+    
+    /// Get current overrides for persistence
+    func getOverrides() -> [String: Double] {
+        return displayBrightnessOverrides
+    }
+    
+    private func applySavedOverrides() {
+        for (id, value) in displayBrightnessOverrides {
+            if let display = allDisplays.first(where: { $0.id == id }) {
+                display.setBrightness(value)
+            }
+        }
     }
 
     // MARK: - Built-in Display (IOKit / IODisplay)
@@ -106,6 +204,7 @@ protocol AnyDisplay {
     func getBrightness() -> Double
     func setBrightness(_ value: Double)
     var name: String { get }
+    var id: String { get }
     var isBuiltIn: Bool { get }
 }
 
@@ -118,6 +217,7 @@ extension AnyDisplay {
 final class BuiltInDisplay: AnyDisplay {
     let service: io_service_t
     let name: String
+    let id: String
     let isBuiltIn = true
     private var brightnessKey: String = "brightness"
 
@@ -128,6 +228,9 @@ final class BuiltInDisplay: AnyDisplay {
         self.name = (properties["IODisplayParameters"] as? [String: Any])?["IODisplayName"] as? String
             ?? (properties["IODisplayName"] as? String)
             ?? "Built-in Display"
+
+        // Create unique ID from service
+        self.id = "builtin-\(service)"
 
         // Retain the service
         IOObjectRetain(service)
@@ -155,11 +258,13 @@ final class BuiltInDisplay: AnyDisplay {
 final class ExternalDisplay: AnyDisplay {
     let display: Display
     let name: String
+    let id: String
     let isBuiltIn = false
 
     init?(display: Display) {
         self.display = display
         self.name = display.name ?? "External Display"
+        self.id = "external-\(display.identifier ?? UUID().uuidString)"
 
         // Verify DDC brightness is supported
         guard display.supportsDDC else { return nil }
@@ -179,6 +284,7 @@ final class ExternalDisplay: AnyDisplay {
 // Fallback when MonitorControl is not available
 final class ExternalDisplay: AnyDisplay {
     let name: String = "External Display (DDC unavailable)"
+    let id: String = "external-unavailable"
     let isBuiltIn = false
 
     init?(display: Any) { return nil } // Never create

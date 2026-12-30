@@ -23,6 +23,7 @@ struct AppConfig: Codable {
         QuickAction.paste,
         QuickAction.selectAll
     ]
+    var displayBrightnessOverrides: [String: Double] = [:]  // Per-monitor brightness
 }
 
 final class ConfigStore {
@@ -221,6 +222,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupMenuBar()
         // Initialize brightness manager early to detect displays
         _ = BrightnessManager.shared
+        // Apply saved brightness overrides
+        BrightnessManager.shared.applyOverrides(config.displayBrightnessOverrides)
+        
         gestureManager = GestureManager(config: config)
         gestureManager.start()
 
@@ -231,6 +235,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Listen for display configuration changes
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
             BrightnessManager.shared.refreshDisplays()
+            // Re-apply overrides after refresh
+            BrightnessManager.shared.applyOverrides(self.config.displayBrightnessOverrides)
         }
 
         // Global hotkey: Cmd+Option+S opens Settings
