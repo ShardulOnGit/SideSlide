@@ -2,7 +2,7 @@
 
 **Touchpad edge sliders for brightness and volume, plus a 5-slot quick-action picker — one tiny, portable tray app for Windows 10 and Windows 11.**
 
-[![Version](https://img.shields.io/badge/version-1.3.0-2ea44f)](#top-strip-action-picker)
+[![Version](https://img.shields.io/badge/version-1.3.1-2ea44f)](#top-strip-action-picker)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6)](#requirements)
 [![.NET Framework](https://img.shields.io/badge/.NET%20Framework-4.x-512BD4)](#requirements)
 [![Size](https://img.shields.io/badge/size-~92%20KB-lightgrey)](#why-it-is-lightweight-and-reliable)
@@ -14,7 +14,7 @@ SideSlide is a free, open-source Windows tray app that turns a **Precision Touch
 - **Right touchpad edge**: slide one finger up/down → **volume**
 - **Top strip**: swipe one finger left/right → **five-action picker**; lift your finger to run the highlighted action
 
-No admin rights, no drivers, no background services, no installer, no network access. Just one ~92 KB `SideSlide.exe`.
+No admin rights, no drivers, no background services, no installer, no network access. Just one ~100 KB `SideSlide.exe`.
 
 ![SideSlide five-slot touchpad action picker HUD showing Mute mic, Screenshot, Copy, Paste, Select all](assets/picker-hud.png)
 
@@ -29,7 +29,7 @@ No admin rights, no drivers, no background services, no installer, no network ac
 | **Gestures** | One finger only: left edge = brightness, right edge = volume, top strip = action picker (two or more fingers are ignored) |
 | **Download** | [`SideSlide.exe`](https://github.com/ShardulOnGit/SideSlide/releases/latest) — portable, no installer |
 | **Requirements** | Built-in .NET Framework 4.x; nothing else to install |
-| **Footprint** | One ~92 KB `.exe`, no admin, no drivers, no idle polling, fully offline |
+| **Footprint** | One ~100 KB `.exe`, no admin, no drivers, no idle polling, fully offline |
 | **Configurable** | Sensitivity, edge width, start distance, OSD position/duration, five picker actions, auto-start |
 | **License** | MIT |
 
@@ -121,6 +121,8 @@ Auto-start is per-user and needs no admin rights. If the folder is moved, run th
 ## Configuration
 
 Settings live in `%LOCALAPPDATA%\SideSlide\settings.ini` (also editable from the tray menu):
+
+![SideSlide settings window with touchpad diagram, toggle switches for edge sliders, five picker slots, response sliders and OSD options](assets/settings-dialog.png)
 
 ```ini
 enabled=true
