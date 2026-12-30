@@ -21,8 +21,8 @@ namespace SideSlide
     internal sealed class SettingsForm : Form
     {
         private const float DefaultSensitivity = 1.0f;
-        private const float DefaultEdgeWidth = 0.12f;
-        private const float DefaultActivationDistance = 0.03f;
+        private const float DefaultEdgeWidth = 0.10f;
+        private const float DefaultActivationDistance = 0.02f;
         private const int DefaultOsdDurationMs = 1300;
 
         private readonly float _scale;
@@ -110,6 +110,10 @@ namespace SideSlide
 
             // ---- Bottom buttons ----
             y = BuildFooter(y);
+
+            // Re-sync the diagram now that every toggle exists, so the first paint reflects
+            // the saved configuration instead of control defaults.
+            SyncPreview();
 
             int desiredHeight = y + S(14); // y is already in device pixels
             if (desiredHeight > maxHeight)
@@ -244,27 +248,26 @@ namespace SideSlide
             subtitle.ForeColor = UiTheme.Muted;
             subtitle.AutoSize = true;
             subtitle.BackColor = UiTheme.WindowBackground;
-            subtitle.Location = new Point(S(63), y + S(19));
+            subtitle.Location = new Point(S(63), y + S(24));
             Controls.Add(subtitle);
 
-            return y + S(40);
+            return y + S(46);
         }
 
         private int BuildPreview(int y)
         {
-            CardPanel card = MakeCard("Your touchpad", y, 88);
+            CardPanel card = MakeCard("Your touchpad", y, 102);
             _preview = new TouchpadPreview();
             _preview.SetScale(_scale);
             _preview.Location = new Point(S(12), S(26));
-            _preview.Size = new Size(S(424), S(52));
+            _preview.Size = new Size(S(424), S(70));
             card.Controls.Add(_preview);
-            SyncPreview();
-            return y + S(88) + S(6);
+            return y + S(102) + S(6);
         }
 
         private int BuildControls(int y, AppConfig config)
         {
-            CardPanel card = MakeCard("Controls", y, 190);
+            CardPanel card = MakeCard("Controls", y, 184);
 
             _chkEnabled = MakeToggle("Enable edge sliders", S(26));
             _chkSwap = MakeToggle("Swap sides (left = volume, right = brightness)", S(48));
@@ -294,12 +297,12 @@ namespace SideSlide
             card.Controls.Add(_chkMuteZero);
             card.Controls.Add(_chkAutoStart);
 
-            return y + S(190) + S(6);
+            return y + S(184) + S(6);
         }
 
         private int BuildTopActions(int y, AppConfig config)
         {
-            CardPanel card = MakeCard("Top-strip actions", y, 136);
+            CardPanel card = MakeCard("Top-strip actions", y, 132);
 
             _chkTopActions = MakeToggle("Enable top-strip action picker (swipe left/right along the top)", S(26));
             _chkTopActions.Checked = config.TopActionsEnabled;
@@ -339,12 +342,12 @@ namespace SideSlide
             }
             UpdateTopActionControls();
 
-            return y + S(136) + S(6);
+            return y + S(132) + S(6);
         }
 
         private int BuildResponseAndOsd(int y, AppConfig config)
         {
-            CardPanel card = MakeCard("Touch response and on-screen display", y, 162);
+            CardPanel card = MakeCard("Touch response and on-screen display", y, 156);
 
             int sensitivityValue = (int)Math.Round(config.Sensitivity * 100.0);
             _tbSensitivity = MakeTrackBar(20, 300, 5, 25, sensitivityValue);
@@ -404,6 +407,7 @@ namespace SideSlide
             btnPreview.ForeColor = UiTheme.Body;
             btnPreview.Location = new Point(S(340), S(100));
             btnPreview.Size = new Size(S(96), S(26));
+            MakeRound(btnPreview, 6);
             btnPreview.Click += delegate
             {
                 try
@@ -437,7 +441,7 @@ namespace SideSlide
             };
             AddRow(card, "Visible for", S(130), _tbDuration, _lblDuration);
 
-            return y + S(162) + S(6);
+            return y + S(156) + S(6);
         }
 
         private int BuildFooter(int y)
@@ -451,6 +455,7 @@ namespace SideSlide
             btnReset.ForeColor = UiTheme.Body;
             btnReset.Location = new Point(S(16), y);
             btnReset.Size = new Size(S(132), S(28));
+            MakeRound(btnReset, 6);
             btnReset.Click += delegate { ResetDefaults(); };
             Controls.Add(btnReset);
 
@@ -463,6 +468,7 @@ namespace SideSlide
             _btnOk.ForeColor = Color.White;
             _btnOk.Location = new Point(S(326), y);
             _btnOk.Size = new Size(S(66), S(28));
+            MakeRound(_btnOk, 6);
             _btnOk.DialogResult = DialogResult.OK;
             Controls.Add(_btnOk);
 
@@ -475,6 +481,7 @@ namespace SideSlide
             _btnCancel.ForeColor = UiTheme.Body;
             _btnCancel.Location = new Point(S(400), y);
             _btnCancel.Size = new Size(S(64), S(28));
+            MakeRound(_btnCancel, 6);
             _btnCancel.DialogResult = DialogResult.Cancel;
             Controls.Add(_btnCancel);
 
@@ -497,9 +504,16 @@ namespace SideSlide
             card.SetScale(_scale);
             card.Title = title;
             card.Location = new Point(S(16), top);
-            card.Size = new Size(S(448), S(height));
+            card.Size = new Size(S(448), S(height) + S(4)); // +4 logical for the drop shadow
             Controls.Add(card);
             return card;
+        }
+
+        /// <summary>Gives a flat button rounded corners so it reads as a modern chip.</summary>
+        private void MakeRound(Button b, int radiusLogical)
+        {
+            b.Region = new Region(CardPanel.RoundedRect(
+                new Rectangle(0, 0, b.Width - 1, b.Height - 1), (int)(radiusLogical * _scale)));
         }
 
         private CheckBox MakeToggle(string text, int top)
@@ -630,8 +644,19 @@ namespace SideSlide
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             int radius = (int)(8 * _scale);
-            Rectangle bounds = new Rectangle(0, 0, Width - 1, Height - 1);
-            using (GraphicsPath path = RoundedRect(bounds, radius))
+            int shadowPad = (int)(4 * _scale);
+            Rectangle visual = new Rectangle(0, 0, Width - 1, Height - 1 - shadowPad);
+
+            // Soft drop shadow: two offset passes give a gentle falloff under the card.
+            using (SolidBrush sh = new SolidBrush(Color.FromArgb(12, 0, 0, 0)))
+            {
+                Rectangle s1 = new Rectangle(visual.X, visual.Y + (int)(1.5 * _scale), visual.Width, visual.Height);
+                using (GraphicsPath p1 = RoundedRect(s1, radius)) g.FillPath(sh, p1);
+                Rectangle s2 = new Rectangle(visual.X, visual.Y + (int)(3 * _scale), visual.Width, visual.Height);
+                using (GraphicsPath p2 = RoundedRect(s2, radius)) g.FillPath(sh, p2);
+            }
+
+            using (GraphicsPath path = RoundedRect(visual, radius))
             using (SolidBrush fill = new SolidBrush(UiTheme.CardBackground))
             using (Pen pen = new Pen(UiTheme.CardBorder, 1f))
             {
@@ -696,6 +721,15 @@ namespace SideSlide
             using (SolidBrush tb = new SolidBrush(trackColor))
             {
                 g.FillPath(tb, tp);
+            }
+            // A thin ring keeps the "off" pill readable against the white card.
+            if (!Checked)
+            {
+                using (Pen ring = new Pen(Color.FromArgb(176, 186, 197), 1f))
+                using (GraphicsPath rp = CardPanel.RoundedRect(track, radius))
+                {
+                    g.DrawPath(ring, rp);
+                }
             }
 
             // Thumb.
@@ -779,7 +813,7 @@ namespace SideSlide
             }
 
             // Thumb.
-            int thumb = (int)(14 * _scale);
+            int thumb = (int)(16 * _scale);
             int tx = (int)(frac * (Width - thumb));
             Rectangle tr = new Rectangle(tx, cy - thumb / 2, thumb, thumb);
             using (SolidBrush shadow = new SolidBrush(Color.FromArgb(45, 0, 0, 0)))
@@ -834,7 +868,7 @@ namespace SideSlide
             }
 
             int padW = (int)(300 * _scale);
-            int padH = (int)(26 * _scale);
+            int padH = (int)(40 * _scale);
             int padX = (Width - padW) / 2;
             int padY = (int)(14 * _scale);
             Rectangle pad = new Rectangle(padX, padY, padW, padH);
