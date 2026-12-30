@@ -43,6 +43,7 @@ No admin rights, no drivers, no background services, no installer, no network ac
    - up/down on the **right edge** → volume
    - left/right across the **top strip** → action picker; lift to run the highlighted action
 4. Right-click the tray icon for **Settings...**, **Reload settings file**, or **Exit**.
+5. Press **Ctrl+Alt+S** (Windows) / **⌘⌥S** (macOS) from anywhere to open Settings instantly.
 
 On first run SideSlide enables per-user auto-start and shows a one-time tray tip. See [Run and auto-start](#run-and-auto-start) for details.
 
@@ -324,6 +325,9 @@ Yes, it is free and open source under the MIT license. It runs fully offline: no
 
 **How do I uninstall it?**
 Run `uninstall.ps1` from the repository, or choose **Exit** from the tray menu and delete the folder containing `SideSlide.exe`. `uninstall.ps1` stops the app, removes the per-user auto-start entry, and deletes settings and logs.
+
+**Is there a keyboard shortcut to open Settings?**
+Yes: **Ctrl+Alt+S** on Windows, **⌘⌥S** on macOS. Works from anywhere, even in full-screen apps or games.
 
 ## License
 
