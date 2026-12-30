@@ -206,31 +206,16 @@ final class GestureManager {
     // MARK: - System Controls
 
     private func adjustVolume(by delta: Double) {
-        // Use osascript for volume control
-        let script = """
-        osascript -e 'set volume output volume ((output volume of (get volume settings)) + \(Int(delta * 100)))'
-        """
-        _ = Process.launchedProcess(launchPath: "/bin/bash", arguments: ["-c", script])
-        showOSD("Volume", value: getCurrentVolume())
+        let audio = AudioManager.shared
+        audio.adjustOutputVolume(by: delta)
+        let value = audio.getOutputVolume()
+        showOSD("Volume", value: value)
     }
 
     private func adjustBrightness(by delta: Double) {
         BrightnessManager.shared.adjustBrightness(by: delta)
         let value = BrightnessManager.shared.getBrightness()
         showOSD("Brightness", value: value)
-    }
-
-    private func getCurrentVolume() -> Double {
-        let task = Process()
-        task.launchPath = "/usr/bin/osascript"
-        task.arguments = ["-e", "output volume of (get volume settings)"]
-        let pipe = Pipe()
-        task.standardOutput = pipe
-        task.launch()
-        task.waitUntilExit()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        let str = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "50"
-        return (Double(str) ?? 50) / 100.0
     }
 
     private func showOSD(_ label: String, value: Double) {

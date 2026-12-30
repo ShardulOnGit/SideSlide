@@ -115,9 +115,10 @@ struct QuickAction: Codable, Hashable {
     static let settings       = QuickAction(key: "settings",       label: "Settings",       symbol: "gearshape.fill")
 
     func execute() {
+        let audio = AudioManager.shared
         switch key {
         case "none": return
-        case "mic_mute":     toggleMicMute()
+        case "mic_mute":     audio.toggleInputMute()
         case "screenshot":   takeScreenshot()
         case "copy":         sendKeys(.command, "c")
         case "paste":        sendKeys(.command, "v")
@@ -135,9 +136,9 @@ struct QuickAction: Codable, Hashable {
         case "play_pause":   sendMediaKey(NX_KEYTYPE_PLAY)
         case "next_track":   sendMediaKey(NX_KEYTYPE_NEXT)
         case "prev_track":   sendMediaKey(NX_KEYTYPE_PREVIOUS)
-        case "volume_up":    sendMediaKey(NX_KEYTYPE_SOUND_UP)
-        case "volume_down":  sendMediaKey(NX_KEYTYPE_SOUND_DOWN)
-        case "volume_mute":  sendMediaKey(NX_KEYTYPE_MUTE)
+        case "volume_up":    audio.adjustOutputVolume(by: 0.05)
+        case "volume_down":  audio.adjustOutputVolume(by: -0.05)
+        case "volume_mute":  audio.setOutputMute(!audio.getOutputMute())
         case "sleep":        sleepSystem()
         case "settings":     NotificationCenter.default.post(name: .openSettings, object: nil)
         default: return
@@ -187,11 +188,7 @@ struct QuickAction: Codable, Hashable {
         NSEvent.postEvent(NSEventType(NX_SYSDEFINED), location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: Int16(key), data1: 0, data2: 0)
     }
 
-    private func toggleMicMute() {
-        // No direct API; simulate via shortcut or AppleScript
-        let script = "osascript -e 'tell application \"System Events\" to key code 113 using {command down, shift down}'"
-        _ = Process.launchedProcess(launchPath: "/bin/bash", arguments: ["-c", script])
-    }
+    // Mic mute now handled by AudioManager.shared.toggleInputMute()
 
     private func takeScreenshot() {
         sendKeys(.command, .shift, "4")
