@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace SideSlide
 {
@@ -46,6 +47,13 @@ namespace SideSlide
         public const string Emoji = "emoji";
         public const string LockPc = "lock_pc";
         public const string ShowDesktop = "show_desktop";
+        public const string MinimizeAll = "minimize_all";
+        public const string RestoreWindows = "restore_windows";
+        public const string SwitchWindow = "switch_window";
+        public const string TaskView = "task_view";
+        public const string Notifications = "notifications";
+        public const string RecordScreen = "record_screen";
+        public const string CustomPrefix = "custom:";
 
         // Virtual key codes.
         private const byte VkShift = 0x10;
@@ -60,6 +68,10 @@ namespace SideSlide
         private const byte VkY = 0x59;
         private const byte VkZ = 0x5A;
         private const byte VkOemPeriod = 0xBE;
+        private const byte VkM = 0x4D;
+        private const byte VkTab = 0x09;
+        private const byte VkMenu = 0x12; // Alt modifier
+        private const byte VkR = 0x52;
         private const byte VkMediaNextTrack = 0xB0;
         private const byte VkMediaPrevTrack = 0xB1;
         private const byte VkMediaPlayPause = 0xB3;
@@ -84,7 +96,13 @@ namespace SideSlide
             new QuickAction(ClipboardHistory, "Clipboard", "\uE81C"),
             new QuickAction(Emoji, "Emoji", "\uE76E"),
             new QuickAction(LockPc, "Lock PC", "\uE72E"),
-            new QuickAction(ShowDesktop, "Show desktop", "\uE7F4")
+            new QuickAction(ShowDesktop, "Show desktop", "\uE7F4"),
+            new QuickAction(MinimizeAll, "Minimize all", "\uE92E"),
+            new QuickAction(RestoreWindows, "Restore windows", "\uE73B"),
+            new QuickAction(SwitchWindow, "Switch window", "\uE8A5"),
+            new QuickAction(TaskView, "Task view", "\uE7C4"),
+            new QuickAction(Notifications, "Notifications", "\uE7E7"),
+            new QuickAction(RecordScreen, "Record screen", "\uE7B8")
         };
 
         public static QuickAction[] All { get { return _all; } }
@@ -93,10 +111,20 @@ namespace SideSlide
         {
             if (string.IsNullOrEmpty(key)) return null;
             string k = key.Trim();
+
+            // Check built-in actions first
             for (int i = 0; i < _all.Length; i++)
             {
                 if (string.Equals(_all[i].Key, k, StringComparison.OrdinalIgnoreCase)) return _all[i];
             }
+
+            // Handle custom actions (custom:Ctrl+Alt+S)
+            if (k.StartsWith(CustomPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                string display = k.Substring(CustomPrefix.Length);
+                return new QuickAction(k, "Custom: " + display, "\uE773"); // Keyboard glyph
+            }
+
             return null;
         }
 
@@ -193,6 +221,32 @@ namespace SideSlide
                         case ShowDesktop:
                             NativeMethods.SendKeyCombo(VkLWin, VkD);
                             return null;
+                        case MinimizeAll:
+                            NativeMethods.SendKeyCombo(VkLWin, VkM);
+                            return null;
+                        case RestoreWindows:
+                            NativeMethods.SendKeyCombo(VkLWin, VkShift, VkM);
+                            return null;
+                        case SwitchWindow:
+                            NativeMethods.SendKeyCombo(VkMenu, VkTab); // Alt+Tab
+                            return null;
+                        case TaskView:
+                            NativeMethods.SendKeyCombo(VkLWin, VkTab);
+                            return null;
+                        case Notifications:
+                            NativeMethods.SendKeyCombo(VkLWin, VkA);
+                            return null;
+                        case RecordScreen:
+                            NativeMethods.SendKeyCombo(VkLWin, VkMenu, VkR); // Win+Alt+R
+                            return null;
+                        default:
+                            if (action.Key.StartsWith(CustomPrefix, StringComparison.OrdinalIgnoreCase))
+                            {
+                                string keys = action.Key.Substring(CustomPrefix.Length);
+                                ExecuteCustomKeys(keys);
+                                return null;
+                            }
+                            break;
                     }
                 }
                 catch (Exception ex)
@@ -202,6 +256,112 @@ namespace SideSlide
                 }
             }
             return null;
+        }
+
+        /// <summary>
+        /// Parses a custom key string like "Ctrl+C" or "Win+Shift+S" and executes it.
+        /// Format: comma-separated chords, each chord is modifier+key (e.g., "Ctrl+C,Win+S")
+        /// For simplicity, we support single chord: Mod1+Mod2+Key
+        /// </summary>
+        private static void ExecuteCustomKeys(string keyString)
+        {
+            if (string.IsNullOrWhiteSpace(keyString)) return;
+
+            try
+            {
+                // Parse format: "Ctrl+Alt+S" or "Win+C" etc.
+                string[] parts = keyString.Split('+');
+                List<byte> modifiers = new List<byte>();
+                byte key = 0;
+
+                foreach (string part in parts)
+                {
+                    string p = part.Trim().ToLowerInvariant();
+                    switch (p)
+                    {
+                        case "ctrl":
+                        case "control":
+                            modifiers.Add(VkControl);
+                            break;
+                        case "alt":
+                            modifiers.Add(VkMenu);
+                            break;
+                        case "shift":
+                            modifiers.Add(VkShift);
+                            break;
+                        case "win":
+                        case "lwin":
+                        case "rwin":
+                            modifiers.Add(VkLWin);
+                            break;
+                        default:
+                            key = KeyStringToVk(p);
+                            break;
+                    }
+                }
+
+                if (key != 0)
+                {
+                    byte[] allKeys = new byte[modifiers.Count + 1];
+                    for (int i = 0; i < modifiers.Count; i++) allKeys[i] = modifiers[i];
+                    allKeys[modifiers.Count] = key;
+                    NativeMethods.SendKeyCombo(allKeys);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("ExecuteCustomKeys(" + keyString + "): " + ex.Message);
+            }
+        }
+
+        /// <summary>Creates a custom action key from a human-readable string like "Ctrl+Alt+S".</summary>
+        public static string MakeCustomKey(string keyString)
+        {
+            return CustomPrefix + keyString.Trim();
+        }
+
+        private static byte KeyStringToVk(string key)
+        {
+            // Single character keys
+            if (key.Length == 1)
+            {
+                char c = char.ToUpperInvariant(key[0]);
+                if (c >= 'A' && c <= 'Z') return (byte)c;
+                if (c >= '0' && c <= '9') return (byte)c;
+            }
+
+            // Named keys
+            switch (key.ToLowerInvariant())
+            {
+                case "tab": return VkTab;
+                case "space": return 0x20;
+                case "enter": return 0x0D;
+                case "esc": case "escape": return 0x1B;
+                case "left": return 0x25;
+                case "up": return 0x26;
+                case "right": return 0x27;
+                case "down": return 0x28;
+                case "f1": return 0x70;
+                case "f2": return 0x71;
+                case "f3": return 0x72;
+                case "f4": return 0x73;
+                case "f5": return 0x74;
+                case "f6": return 0x75;
+                case "f7": return 0x76;
+                case "f8": return 0x77;
+                case "f9": return 0x78;
+                case "f10": return 0x79;
+                case "f11": return 0x7A;
+                case "f12": return 0x7B;
+                case "delete": return 0x2E;
+                case "backspace": return 0x08;
+                case "insert": return 0x2D;
+                case "home": return 0x24;
+                case "end": return 0x23;
+                case "pageup": return 0x21;
+                case "pagedown": return 0x22;
+                default: return 0;
+            }
         }
     }
 }

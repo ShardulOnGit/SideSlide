@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Globalization;
@@ -218,6 +219,33 @@ namespace SideSlide
             SyncPreview();
         }
 
+        private void OnTopActionComboChanged(ComboBox cmb, int slotIndex)
+        {
+            if (cmb.SelectedItem is RecordKeysItem)
+            {
+                // Show key recording dialog
+                string recorded = KeyRecorderDialog.Show(this);
+                if (!string.IsNullOrEmpty(recorded))
+                {
+                    string customKey = QuickActions.MakeCustomKey(recorded);
+                    cmb.Items.RemoveAt(cmb.Items.Count - 1); // Remove "Record keys..."
+                    cmb.Items.Add(new QuickAction(customKey, "Custom: " + recorded, "\uE773")); // Keyboard glyph
+                    cmb.SelectedIndex = cmb.Items.Count - 1;
+                }
+                else
+                {
+                    // User cancelled - revert to first item
+                    if (cmb.Items.Count > 1) cmb.SelectedIndex = 0;
+                }
+            }
+        }
+
+        // Simple item to represent "Record keys..." in the combo box
+        private sealed class RecordKeysItem
+        {
+            public override string ToString() { return "Record keys..."; }
+        }
+
         private int S(int logicalPixels)
         {
             return (int)Math.Round(logicalPixels * _scale);
@@ -336,8 +364,11 @@ namespace SideSlide
                     cmb.Items.Add(all[a]);
                     if (string.Equals(all[a].Key, currentKey, StringComparison.OrdinalIgnoreCase)) selected = a;
                 }
+                // Add "Record keys..." option at the end
+                cmb.Items.Add(new RecordKeysItem());
                 if (cmb.Items.Count > 0) cmb.SelectedIndex = selected;
                 _cmbTopActions[i] = cmb;
+                cmb.SelectedIndexChanged += delegate { OnTopActionComboChanged(cmb, i); };
                 card.Controls.Add(cmb);
             }
             UpdateTopActionControls();
@@ -970,6 +1001,247 @@ namespace SideSlide
                     padRect.Right - barW - (int)(1 * _scale), py + ph - (int)(3 * _scale));
                 g.DrawLine(pen, px + (int)(4 * _scale), py + barW + (int)(1 * _scale),
                     padRect.Right - (int)(4 * _scale), py + barW + (int)(1 * _scale));
+            }
+        }
+    }
+
+    // ========================================================================
+    // KeyRecorderDialog - Small dialog to record a key chord
+    // ========================================================================
+    internal sealed class KeyRecorderDialog : Form
+    {
+        private Label _instructionLabel;
+        private Label _currentKeysLabel;
+        private Button _btnOk;
+        private Button _btnCancel;
+        private Button _btnClear;
+        private List<Keys> _pressedKeys = new List<Keys>();
+        private Timer _resetTimer;
+
+        public static string Show(IWin32Window owner)
+        {
+            using (KeyRecorderDialog dlg = new KeyRecorderDialog())
+            {
+                if (dlg.ShowDialog(owner) == DialogResult.OK)
+                {
+                    return dlg.GetKeyString();
+                }
+                return null;
+            }
+        }
+
+        public KeyRecorderDialog()
+        {
+            Text = "Record Keys";
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterParent;
+            ClientSize = new Size(360, 180);
+            BackColor = UiTheme.WindowBackground;
+            KeyPreview = true;
+
+            _instructionLabel = new Label();
+            _instructionLabel.Text = "Press the key combination you want to assign.\nESC to cancel, Backspace to clear.";
+            _instructionLabel.AutoSize = true;
+            _instructionLabel.Location = new Point(16, 16);
+            _instructionLabel.MaximumSize = new Size(328, 0);
+            _instructionLabel.ForeColor = UiTheme.Body;
+            Controls.Add(_instructionLabel);
+
+            _currentKeysLabel = new Label();
+            _currentKeysLabel.Text = "(none)";
+            _currentKeysLabel.AutoSize = true;
+            _currentKeysLabel.Font = new Font("Segoe UI", 14f, FontStyle.Bold);
+            _currentKeysLabel.Location = new Point(16, 64);
+            _currentKeysLabel.ForeColor = UiTheme.Accent;
+            Controls.Add(_currentKeysLabel);
+
+            _btnClear = new Button();
+            _btnClear.Text = "Clear";
+            _btnClear.Location = new Point(16, 112);
+            _btnClear.Size = new Size(80, 32);
+            _btnClear.FlatStyle = FlatStyle.Flat;
+            _btnClear.FlatAppearance.BorderColor = UiTheme.CardBorder;
+            _btnClear.BackColor = UiTheme.CardBackground;
+            _btnClear.ForeColor = UiTheme.Body;
+            _btnClear.Click += delegate { ClearKeys(); };
+            Controls.Add(_btnClear);
+
+            _btnCancel = new Button();
+            _btnCancel.Text = "Cancel";
+            _btnCancel.DialogResult = DialogResult.Cancel;
+            _btnCancel.Location = new Point(184, 112);
+            _btnCancel.Size = new Size(80, 32);
+            _btnCancel.FlatStyle = FlatStyle.Flat;
+            _btnCancel.FlatAppearance.BorderColor = UiTheme.CardBorder;
+            _btnCancel.BackColor = UiTheme.CardBackground;
+            _btnCancel.ForeColor = UiTheme.Body;
+            Controls.Add(_btnCancel);
+
+            _btnOk = new Button();
+            _btnOk.Text = "OK";
+            _btnOk.DialogResult = DialogResult.OK;
+            _btnOk.Enabled = false;
+            _btnOk.Location = new Point(272, 112);
+            _btnOk.Size = new Size(72, 32);
+            _btnOk.FlatStyle = FlatStyle.Flat;
+            _btnOk.FlatAppearance.BorderColor = UiTheme.Accent;
+            _btnOk.BackColor = UiTheme.Accent;
+            _btnOk.ForeColor = Color.White;
+            Controls.Add(_btnOk);
+
+            AcceptButton = _btnOk;
+            CancelButton = _btnCancel;
+
+            _resetTimer = new Timer();
+            _resetTimer.Interval = 1500;
+            _resetTimer.Tick += delegate
+            {
+                _resetTimer.Stop();
+                if (_pressedKeys.Count > 0)
+                {
+                    // Auto-accept after pause
+                    DialogResult = DialogResult.OK;
+                    Close();
+                }
+            };
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            Keys key = e.KeyCode;
+
+            // Ignore modifier-only presses
+            if (key == Keys.ControlKey || key == Keys.ShiftKey || key == Keys.Menu || key == Keys.LWin || key == Keys.RWin)
+            {
+                if (!_pressedKeys.Contains(key)) _pressedKeys.Add(key);
+                UpdateDisplay();
+                return;
+            }
+
+            // ESC cancels
+            if (key == Keys.Escape)
+            {
+                DialogResult = DialogResult.Cancel;
+                Close();
+                return;
+            }
+
+            // Backspace clears
+            if (key == Keys.Back)
+            {
+                ClearKeys();
+                return;
+            }
+
+            // Add the key
+            if (!_pressedKeys.Contains(key)) _pressedKeys.Add(key);
+            UpdateDisplay();
+
+            // Reset timer for auto-accept
+            _resetTimer.Stop();
+            _resetTimer.Start();
+        }
+
+        protected override void OnKeyUp(KeyEventArgs e)
+        {
+            base.OnKeyUp(e);
+            // Don't remove modifiers on key up - wait for timer or explicit clear
+        }
+
+        private void ClearKeys()
+        {
+            _pressedKeys.Clear();
+            UpdateDisplay();
+            _resetTimer.Stop();
+        }
+
+        private void UpdateDisplay()
+        {
+            if (_pressedKeys.Count == 0)
+            {
+                _currentKeysLabel.Text = "(none)";
+                _btnOk.Enabled = false;
+            }
+            else
+            {
+                _currentKeysLabel.Text = GetKeyString();
+                _btnOk.Enabled = true;
+            }
+        }
+
+        public string GetKeyString()
+        {
+            if (_pressedKeys.Count == 0) return "";
+
+            // Separate modifiers and main key
+            List<string> parts = new List<string>();
+            Keys mainKey = Keys.None;
+
+            foreach (Keys k in _pressedKeys)
+            {
+                switch (k)
+                {
+                    case Keys.ControlKey: parts.Add("Ctrl"); break;
+                    case Keys.ShiftKey: parts.Add("Shift"); break;
+                    case Keys.Menu: parts.Add("Alt"); break;
+                    case Keys.LWin:
+                    case Keys.RWin: parts.Add("Win"); break;
+                    default: mainKey = k; break;
+                }
+            }
+
+            if (mainKey != Keys.None)
+            {
+                parts.Add(KeyToString(mainKey));
+            }
+
+            return string.Join("+", parts);
+        }
+
+        private string KeyToString(Keys key)
+        {
+            // Letters and digits
+            if (key >= Keys.A && key <= Keys.Z) return key.ToString();
+            if (key >= Keys.D0 && key <= Keys.D9) return ((char)('0' + (key - Keys.D0))).ToString();
+            if (key >= Keys.NumPad0 && key <= Keys.NumPad9) return ((char)('0' + (key - Keys.NumPad0))).ToString();
+
+            // Function keys
+            if (key >= Keys.F1 && key <= Keys.F24) return "F" + (key - Keys.F1 + 1);
+
+            // Named keys
+            switch (key)
+            {
+                case Keys.Tab: return "Tab";
+                case Keys.Space: return "Space";
+                case Keys.Enter: return "Enter";
+                case Keys.Escape: return "Esc";
+                case Keys.Left: return "Left";
+                case Keys.Up: return "Up";
+                case Keys.Right: return "Right";
+                case Keys.Down: return "Down";
+                case Keys.Delete: return "Delete";
+                case Keys.Back: return "Backspace";
+                case Keys.Insert: return "Insert";
+                case Keys.Home: return "Home";
+                case Keys.End: return "End";
+                case Keys.PageUp: return "PageUp";
+                case Keys.PageDown: return "PageDown";
+                case Keys.OemPeriod: return ".";
+                case (Keys)0xBC: return ","; // OemComma
+                case Keys.OemSemicolon: return ";";
+                case Keys.OemQuotes: return "'";
+                case Keys.OemQuestion: return "/";
+                case Keys.OemOpenBrackets: return "[";
+                case Keys.OemCloseBrackets: return "]";
+                case Keys.OemPipe: return "\\";
+                case (Keys)0xBB: return "="; // OemPlus
+                case Keys.OemMinus: return "-";
+                case (Keys)0xC0: return "`"; // OemTilde
+                default: return key.ToString();
             }
         }
     }
