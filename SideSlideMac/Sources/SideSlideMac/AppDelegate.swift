@@ -24,6 +24,7 @@ struct AppConfig: Codable {
         QuickAction.selectAll
     ]
     var displayBrightnessOverrides: [String: Double] = [:]  // Per-monitor brightness
+    var hapticFeedbackEnabled: Bool = true  // Trackpad haptic feedback
 }
 
 final class ConfigStore {
@@ -224,6 +225,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = BrightnessManager.shared
         // Apply saved brightness overrides
         BrightnessManager.shared.applyOverrides(config.displayBrightnessOverrides)
+        // Apply haptic feedback setting
+        HapticFeedbackManager.shared.setEnabled(config.hapticFeedbackEnabled)
         
         gestureManager = GestureManager(config: config)
         gestureManager.start()

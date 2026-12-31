@@ -107,6 +107,7 @@ final class PickerWindow: NSWindow {
         if newIndex != selectedIndex {
             selectedIndex = newIndex
             collectionView.selectItems(at: [IndexPath(item: newIndex, section: 0)], scrollPosition: .centeredHorizontally)
+            HapticFeedbackManager.shared.pickerSelectionChanged()
         }
     }
 }
@@ -127,6 +128,7 @@ extension PickerWindow: NSCollectionViewDataSource, NSCollectionViewDelegate {
     func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) {
         if let index = indexPaths.first?.item {
             selectedIndex = index
+            HapticFeedbackManager.shared.pickerSelectionChanged()
         }
     }
 }

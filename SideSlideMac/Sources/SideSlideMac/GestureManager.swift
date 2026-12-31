@@ -12,6 +12,7 @@ final class GestureManager {
     private var activeGesture: ActiveGesture?
     private var pickerWindow: PickerWindow?
     private var osdWindow: OSDWindow?
+    private let haptics = HapticFeedbackManager.shared
 
     init(config: AppConfig) {
         self.config = config
@@ -21,6 +22,8 @@ final class GestureManager {
         config = newConfig
         // Apply brightness overrides from config
         BrightnessManager.shared.applyOverrides(newConfig.displayBrightnessOverrides)
+        // Apply haptic feedback setting
+        HapticFeedbackManager.shared.setEnabled(newConfig.hapticFeedbackEnabled)
     }
 
     func start() {
@@ -144,6 +147,9 @@ final class GestureManager {
             activationDistance: screenHeight * config.activationDistance
         )
 
+        // Haptic feedback: gesture zone detected
+        haptics.gestureZoneDetected()
+
         if zone == .top {
             showPicker(at: point)
         }
@@ -162,7 +168,13 @@ final class GestureManager {
         if !g.activated && distance < g.activationDistance {
             return
         }
+        
+        // Haptic feedback: gesture activated (first time crossing threshold)
+        let wasActivated = g.activated
         g.activated = true
+        if !wasActivated {
+            haptics.gestureActivated()
+        }
 
         let sensitivity = config.sensitivity * (config.adaptiveFine ? 0.6 : 1.0) // simplified
 
@@ -186,6 +198,10 @@ final class GestureManager {
 
     private func endGesture() {
         guard let g = activeGesture else { return }
+        
+        // Haptic feedback: gesture cancelled/completed
+        haptics.gestureCancelled()
+        
         if g.zone == .top {
             hidePicker()
         }

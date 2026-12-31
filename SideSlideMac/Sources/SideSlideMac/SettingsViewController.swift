@@ -22,6 +22,7 @@ final class SettingsViewController: NSViewController {
     private var topActionsEnabledSwitch: NSSwitch!
     private var autoStartSwitch: NSSwitch!
     private var osdAtTopSwitch: NSSwitch!
+    private var hapticFeedbackSwitch: NSSwitch!
 
     private var sensitivitySlider: NSSlider!
     private var sensitivityLabel: NSTextField!
@@ -245,6 +246,10 @@ final class SettingsViewController: NSViewController {
         // Auto-start
         autoStartSwitch = makeSwitch(title: "Start with macOS (login)", action: #selector(controlChanged(_:)))
         content.addArrangedSubview(autoStartSwitch)
+
+        // Haptic feedback
+        hapticFeedbackSwitch = makeSwitch(title: "Haptic feedback on trackpad gestures", action: #selector(controlChanged(_:)))
+        content.addArrangedSubview(hapticFeedbackSwitch)
 
         return makeCard(title: "Controls", content: content)
     }
@@ -601,6 +606,7 @@ final class SettingsViewController: NSViewController {
         topActionsEnabledSwitch.subviews.compactMap { $0 as? NSSwitch }.first?.state = config.topActionsEnabled ? .on : .off
         autoStartSwitch.subviews.compactMap { $0 as? NSSwitch }.first?.state = isAutoStartEnabled() ? .on : .off
         osdAtTopSwitch.state = config.osdAtTop ? .on : .off
+        hapticFeedbackSwitch.subviews.compactMap { $0 as? NSSwitch }.first?.state = config.hapticFeedbackEnabled ? .on : .off
 
         sensitivitySlider.doubleValue = config.sensitivity
         sensitivityLabel.stringValue = String(format: "%.2fx", config.sensitivity)
@@ -661,6 +667,9 @@ final class SettingsViewController: NSViewController {
             if let desc = view.viewWithTag(999) as? NSTextField {
                 desc.stringValue = sender.state == .on ? "Top of screen" : "Bottom of screen"
             }
+        } else if sender === hapticFeedbackSwitch.subviews.compactMap({ $0 as? NSSwitch }).first {
+            config.hapticFeedbackEnabled = sender.state == .on
+            HapticFeedbackManager.shared.setEnabled(config.hapticFeedbackEnabled)
         }
         updatePreview()
     }
