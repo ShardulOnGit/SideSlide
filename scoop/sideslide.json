@@ -26,7 +26,7 @@
   "autoupdate": {
     "architecture": {
       "64bit": {
-        "url": "https://github.com/ShardulOnGit/SideSlide/releases/download/v1.3.3/SideSlide.exe"
+        "url": "https://github.com/ShardulOnGit/SideSlide/releases/download/v$version/SideSlide.exe"
       }
     }
   }

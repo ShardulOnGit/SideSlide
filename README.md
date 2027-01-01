@@ -66,12 +66,17 @@ swift run SideSlideMac
 open SideSlide.app
 ```
 
-**Option 2: Download `.dmg` (coming soon)**
-- Future tagged releases are built by the release workflow, which produces `SideSlide.app` and `SideSlide-<version>.dmg`
-- Existing releases (`v1.3.2` and earlier) predate the macOS build pipeline, so build from source above for now
+**Option 2: Download the universal `.dmg`**
+1. Download [`SideSlide-1.3.3.dmg`](https://github.com/ShardulOnGit/SideSlide/releases/download/v1.3.3/SideSlide-1.3.3.dmg) (or grab the latest release from [Releases](https://github.com/ShardulOnGit/SideSlide/releases/latest))
+2. Open the disk image and drag **SideSlide.app** into **Applications**
+3. Launch SideSlide from Applications and grant Accessibility permission when prompted
+
+The release DMG is built on every `v*` tag by the release workflow and is a universal binary for both Apple Silicon (arm64) and Intel (x86_64) Macs.
 
 > ⚠️ **First run on macOS**: Grant Accessibility permission when prompted:
 > System Settings → Privacy & Security → Accessibility → enable SideSlide
+>
+> Release builds are not Apple-notarized, so if macOS blocks the first launch, use **right-click → Open** or **System Settings → Privacy & Security → Open Anyway**.
 
 ---
 
@@ -99,24 +104,24 @@ open SideSlide.app
 
 | | |
 |---|---|
-| **What it is** | Touchpad brightness and volume sliders plus a 5-slot quick-action picker in a Windows system-tray app |
-| **Works on** | Windows 10 and Windows 11 laptops with a Precision Touchpad |
+| **What it is** | Touchpad brightness and volume sliders plus a 5-slot quick-action picker — Windows tray app and native macOS menu-bar app |
+| **Works on** | Windows 10/11 laptops with a Precision Touchpad · macOS 13+ (Apple Silicon and Intel via the universal DMG) |
 | **Gestures** | One finger only: left edge = brightness, right edge = volume, top strip = action picker (two or more fingers are ignored) |
-| **Download** | [`SideSlide.exe`](https://github.com/ShardulOnGit/SideSlide/releases/latest) — portable, no installer |
-| **Requirements** | Built-in .NET Framework 4.x; nothing else to install |
-| **Footprint** | One ~100 KB `.exe`, no admin, no drivers, no idle polling, fully offline |
-| **Configurable** | Sensitivity, edge width, start distance, OSD position/duration, five picker actions, auto-start |
+| **Download** | Windows: [`SideSlide.exe`](https://github.com/ShardulOnGit/SideSlide/releases/latest) — portable, no installer · macOS: [`SideSlide-1.3.3.dmg`](https://github.com/ShardulOnGit/SideSlide/releases/download/v1.3.3/SideSlide-1.3.3.dmg) |
+| **Requirements** | Windows: built-in .NET Framework 4.x · macOS: Accessibility permission (source builds need Xcode 15+ / Swift 5.9+) |
+| **Footprint** | Windows: one ~100 KB `.exe`; macOS: native Swift/AppKit app — no admin, no drivers, no idle polling, fully offline |
+| **Configurable** | Sensitivity, edge width, start distance, gesture zone size, OSD position/duration, five picker actions, auto-start |
 | **License** | MIT |
 
 ## Quick start
 
-1. Download [`SideSlide.exe`](https://github.com/ShardulOnGit/SideSlide/releases/latest) from the latest release.
-2. Double-click it — it starts in the system tray; no installer or admin prompt appears.
+1. Download [`SideSlide.exe`](https://github.com/ShardulOnGit/SideSlide/releases/latest) (Windows) or [`SideSlide-1.3.3.dmg`](https://github.com/ShardulOnGit/SideSlide/releases/download/v1.3.3/SideSlide-1.3.3.dmg) (macOS) from the latest release.
+2. Windows: double-click the exe — it starts in the system tray; no installer or admin prompt appears. macOS: open the DMG, drag **SideSlide.app** to Applications, launch it, and grant Accessibility permission when prompted.
 3. Slide one finger:
    - up/down on the **left edge** of the touchpad → brightness
    - up/down on the **right edge** → volume
    - left/right across the **top strip** → action picker; lift to run the highlighted action
-4. Right-click the tray icon for **Settings...**, **Reload settings file**, or **Exit**.
+4. Windows: right-click the tray icon for **Settings...**, **Reload settings file**, or **Exit**. macOS: click the menu-bar icon for **Settings…**, **Enabled**, or **Quit**.
 5. Press **Ctrl+Alt+S** (Windows) / **⌘⌥S** (macOS) from anywhere to open Settings instantly.
 
 On first run SideSlide enables per-user auto-start and shows a one-time tray tip. See [Run and auto-start](#run-and-auto-start) for details.
@@ -196,7 +201,7 @@ Auto-start is per-user and needs no admin rights. If the folder is moved, run th
 
 ## Configuration
 
-Settings live in `%LOCALAPPDATA%\SideSlide\settings.ini` (also editable from the tray menu):
+Settings live in `%LOCALAPPDATA%\SideSlide\settings.ini` on Windows (also editable from the tray menu) and in `~/Library/Application Support/SideSlide/settings.json` on macOS (editable from the Settings window):
 
 ![SideSlide settings window with touchpad diagram, toggle switches for edge sliders, five picker slots, response sliders and OSD options](assets/settings-dialog.png)
 
@@ -253,6 +258,7 @@ Logs: `%LOCALAPPDATA%\SideSlide\logs\SideSlide.log` (rotated at 512 KB).
 
 - Windows 10/11 with a **Precision Touchpad** (most modern laptops; built-in .NET Framework 4.x is used, nothing to install).
 - Brightness needs either a panel exposing WMI brightness or a DDC/CI-capable monitor. If neither exists the app still runs and the brightness edge is simply inactive (logged).
+- macOS 13 (Ventura) or later with a trackpad. The release `.dmg` is universal (Apple Silicon + Intel); building from source needs Xcode 15+ / Swift 5.9+ and Accessibility permission.
 
 ## Build and test
 
@@ -267,6 +273,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Probe
 ```
 
 The build writes `dist\SideSlide.exe` and the test executables under `tests\`; those are generated artifacts and are not committed.
+
+On macOS, build from `SideSlideMac/` (Xcode 15+ / Swift 5.9+):
+
+```bash
+cd SideSlideMac
+./build.sh --bundle --dmg              # native-architecture .app + .dmg
+./build.sh --bundle --dmg --universal  # universal arm64 + x86_64 release build
+```
 
 What the checks cover:
 

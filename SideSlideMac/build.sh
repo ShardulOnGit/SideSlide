@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build script for SideSlideMac — run on macOS
-# Usage: ./build.sh [--bundle] [--sign] [--dmg] [--version VERSION]
+# Usage: ./build.sh [--bundle] [--sign] [--dmg] [--universal] [--version VERSION]
 
 set -euo pipefail
 
@@ -11,6 +11,7 @@ cd "$PROJECT_DIR"
 CREATE_BUNDLE=false
 SIGN=false
 CREATE_DMG=false
+UNIVERSAL=false
 VERSION=""
 
 while [[ $# -gt 0 ]]; do
@@ -18,6 +19,7 @@ while [[ $# -gt 0 ]]; do
         --bundle) CREATE_BUNDLE=true ;;
         --sign) SIGN=true ;;
         --dmg) CREATE_DMG=true ;;
+        --universal) UNIVERSAL=true ;;
         --version) VERSION="$2"; shift ;;
         *) echo "Unknown option: $1"; exit 1 ;;
     esac
@@ -45,13 +47,33 @@ echo "Resolving dependencies..."
 swift package resolve
 
 # Build release
-echo "Building release..."
-swift build -c release
+if [[ "$UNIVERSAL" == true ]]; then
+    echo "Building universal release (arm64 + x86_64)..."
+    swift build -c release --arch arm64 --arch x86_64
+    # SwiftPM's multi-arch build goes through Xcode's build system and
+    # places the universal product under .build/apple/Products/Release.
+    BINARY=".build/apple/Products/Release/SideSlideMac"
+    if [[ ! -f "$BINARY" ]]; then
+        BINARY="$(find .build -type f -name SideSlideMac -path '*Release*' 2>/dev/null | head -n 1 || true)"
+    fi
+else
+    echo "Building release..."
+    swift build -c release
+    BINARY=".build/release/SideSlideMac"
+fi
 
-BINARY=".build/release/SideSlideMac"
 if [[ ! -f "$BINARY" ]]; then
     echo "❌ Build failed: binary not found"
     exit 1
+fi
+
+if [[ "$UNIVERSAL" == true ]]; then
+    ARCHS="$(lipo -archs "$BINARY" 2>/dev/null || true)"
+    echo "Architectures: $ARCHS"
+    if [[ "$ARCHS" != *arm64* || "$ARCHS" != *x86_64* ]]; then
+        echo "❌ Universal build is missing a slice (expected arm64 and x86_64)"
+        exit 1
+    fi
 fi
 
 echo "✅ Build succeeded: $BINARY"

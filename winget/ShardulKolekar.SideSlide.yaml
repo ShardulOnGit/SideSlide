@@ -41,6 +41,6 @@ Installers:
 - Architecture: x64
   InstallerType: portable
   InstallerUrl: https://github.com/ShardulOnGit/SideSlide/releases/download/v1.3.3/SideSlide.exe
-  InstallerSha256: 59B264166E5ECAE3793F77086FD4BB16B7188D68F9C3F8629B836879262A0DA0
+  InstallerSha256: 518BFA457EB23B2B8A0CA8D136018825EAFEE6C99E08251486C597FF1391E56B
 ManifestType: singleton
 ManifestVersion: 1.6.0

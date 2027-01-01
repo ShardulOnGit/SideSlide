@@ -14,9 +14,7 @@
     <tags>touchpad brightness volume gestures productivity portable</tags>
     <copyright>Copyright © 2024 Shardul Kolekar</copyright>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
-    <releaseNotes>
-      v1.3.2 - Per-monitor brightness, haptic feedback, gesture overlay, shortcuts integration, zone size slider
-    </releaseNotes>
+    <releaseNotes>v1.3.3 - see https://github.com/ShardulOnGit/SideSlide/releases/tag/v1.3.3</releaseNotes>
   </metadata>
   <files>
     <file src="..\dist\SideSlide.exe" target="tools\SideSlide.exe" />

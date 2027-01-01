@@ -883,9 +883,10 @@ final class SettingsViewController: NSViewController {
     }
 
     private func setAutoStartEnabled(_ enabled: Bool) {
+        let appPath = Bundle.main.bundlePath
         let script = enabled
-            ? "osascript -e 'tell application \"System Events\" to make login item at end with properties {path:\"/Applications/SideSlideMac.app\", hidden:false}'"
-            : "osascript -e 'tell application \"System Events\" to delete login item \"SideSlideMac\"'"
+            ? "osascript -e 'tell application \"System Events\" to make login item at end with properties {path:\"\(appPath)\", hidden:false}'"
+            : "osascript -e 'tell application \"System Events\" to delete login item \"SideSlide\"'"
         _ = Process.launchedProcess(launchPath: "/bin/bash", arguments: ["-c", script])
     }
 }

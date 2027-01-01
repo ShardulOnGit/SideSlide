@@ -34,7 +34,7 @@ jobs:
       - name: Build macOS app bundle and DMG
         run: |
           cd SideSlideMac
-          ./build.sh --bundle --dmg
+          ./build.sh --bundle --dmg --universal
 
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v4
@@ -143,21 +143,80 @@ jobs:
           echo "SHA256=$SHA256" >> "$GITHUB_ENV"
           rm SideSlide.exe
 
-      - name: Update Scoop manifest
+      - name: Update Scoop, Winget, and Chocolatey manifests
+        env:
+          REPO: ${{ github.repository }}
         run: |
-          sed -i "s/\"version\": \".*\"/\"version\": \"$VERSION\"/" scoop/sideslide.json
-          sed -i "s|/download/v[^/]*/SideSlide.exe|/download/v$VERSION/SideSlide.exe|" scoop/sideslide.json
-          sed -i "s/\"hash\": \"[0-9a-f]*\"/\"hash\": \"$SHA256\"/" scoop/sideslide.json
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
 
-      - name: Update Winget manifest
-        run: |
-          sed -i "s/^PackageVersion: .*/PackageVersion: $VERSION/" winget/ShardulKolekar.SideSlide.yaml
-          sed -i "s|/download/v[^/]*/SideSlide.exe|/download/v$VERSION/SideSlide.exe|" winget/ShardulKolekar.SideSlide.yaml
-          sed -i "s/^InstallerSha256: .*/InstallerSha256: ${SHA256^^}/" winget/ShardulKolekar.SideSlide.yaml
+          version = os.environ["VERSION"]
+          sha_lower = os.environ["SHA256"].lower()
+          sha_upper = sha_lower.upper()
+          repo = os.environ["REPO"]
+          download_url = f"https://github.com/{repo}/releases/download/v{version}/SideSlide.exe"
 
-      - name: Update Chocolatey nuspec
-        run: |
-          sed -i "s|<version>.*</version>|<version>$VERSION</version>|" chocolatey/sideslide.nuspec
+          # Scoop: update version, download URL, and hash. Keep autoupdate on $version.
+          scoop_path = Path("scoop/sideslide.json")
+          raw = scoop_path.read_bytes()
+          newline = "\r\n" if b"\r\n" in raw else "\n"
+          scoop = json.loads(raw.decode("utf-8"))
+          scoop["version"] = version
+          scoop["architecture"]["64bit"]["url"] = download_url
+          scoop["architecture"]["64bit"]["hash"] = sha_lower
+          scoop["autoupdate"]["architecture"]["64bit"]["url"] = (
+              f"https://github.com/{repo}/releases/download/v$version/SideSlide.exe"
+          )
+          scoop_text = json.dumps(scoop, indent=2, ensure_ascii=False) + "\n"
+          scoop_path.write_bytes(scoop_text.replace("\n", newline).encode("utf-8"))
+
+          # Winget: update fields in place so comments and CRLF endings are preserved.
+          winget_path = Path("winget/ShardulKolekar.SideSlide.yaml")
+          winget = winget_path.read_bytes().decode("utf-8")
+          winget, n_version = re.subn(
+              r"(?m)^(?P<indent>[ \t]*PackageVersion:)[^\r\n]*",
+              rf"\g<indent> {version}",
+              winget,
+          )
+          winget, n_url = re.subn(
+              r"(?m)^(?P<indent>[ \t]*InstallerUrl:)[^\r\n]*",
+              rf"\g<indent> {download_url}",
+              winget,
+          )
+          winget, n_sha = re.subn(
+              r"(?m)^(?P<indent>[ \t]*InstallerSha256:)[^\r\n]*",
+              rf"\g<indent> {sha_upper}",
+              winget,
+          )
+          if (n_version, n_url, n_sha) != (1, 1, 1):
+              raise SystemExit(
+                  f"Winget manifest: expected one match each, got {(n_version, n_url, n_sha)}"
+              )
+          winget_path.write_bytes(winget.encode("utf-8"))
+
+          # Chocolatey: update version and point releaseNotes at the GitHub release.
+          nuspec_path = Path("chocolatey/sideslide.nuspec")
+          nuspec = nuspec_path.read_bytes().decode("utf-8")
+          nuspec, v = re.subn(
+              r"<version>[^<]*</version>", f"<version>{version}</version>", nuspec, count=1
+          )
+          notes = f"v{version} - see https://github.com/{repo}/releases/tag/v{version}"
+          nuspec, r = re.subn(
+              r"<releaseNotes>.*?</releaseNotes>",
+              f"<releaseNotes>{notes}</releaseNotes>",
+              nuspec,
+              count=1,
+              flags=re.S,
+          )
+          if (v, r) != (1, 1):
+              raise SystemExit(
+                  f"Chocolatey nuspec: version matches={v}, releaseNotes matches={r}"
+              )
+          nuspec_path.write_bytes(nuspec.encode("utf-8"))
+          PY
 
       - name: Commit manifest updates
         run: |
