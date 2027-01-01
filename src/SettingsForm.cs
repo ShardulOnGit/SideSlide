@@ -39,6 +39,7 @@ namespace SideSlide
         private CheckBox _chkAdaptive;
         private CheckBox _chkMuteZero;
         private CheckBox _chkAutoStart;
+        private CheckBox _chkShowGestureOverlay;
         private CheckBox _chkTopActions;
         private readonly ComboBox[] _cmbTopActions = new ComboBox[5];
 
@@ -206,6 +207,7 @@ namespace SideSlide
             _chkPin.Checked = true;
             _chkAdaptive.Checked = true;
             _chkMuteZero.Checked = true;
+            _chkShowGestureOverlay.Checked = false; // Default off
             _tbSensitivity.Value = (int)Math.Round(DefaultSensitivity * 100.0);
             _tbEdgeWidth.Value = (int)Math.Round(DefaultEdgeWidth * 100.0);
             _tbActivation.Value = (int)Math.Round(DefaultActivationDistance * 100.0);
@@ -306,6 +308,7 @@ namespace SideSlide
             _chkAdaptive = MakeToggle("Adaptive fine control (slow slides give finer steps)", S(114));
             _chkMuteZero = MakeToggle("Mute audio when volume reaches 0%", S(136));
             _chkAutoStart = MakeToggle("Start with Windows (sign-in)", S(158));
+            _chkShowGestureOverlay = MakeToggle("Show gesture zones on screen", S(180));
 
             _chkEnabled.Checked = config.Enabled;
             _chkSwap.Checked = config.SwapSides;
@@ -315,6 +318,7 @@ namespace SideSlide
             _chkMuteZero.Checked = config.MuteAtZero;
             try { _chkAutoStart.Checked = AutoStart.IsEnabled(); }
             catch (Exception) { _chkAutoStart.Checked = false; }
+            _chkShowGestureOverlay.Checked = config.ShowGestureOverlay;
 
             _chkEnabled.CheckedChanged += delegate { SyncPreview(); };
             _chkSwap.CheckedChanged += delegate { SyncPreview(); };
@@ -326,13 +330,14 @@ namespace SideSlide
             card.Controls.Add(_chkAdaptive);
             card.Controls.Add(_chkMuteZero);
             card.Controls.Add(_chkAutoStart);
+            card.Controls.Add(_chkShowGestureOverlay);
 
-            return y + S(184) + S(6);
+            return y + S(206) + S(6);
         }
 
         private int BuildTopActions(int y, AppConfig config)
         {
-            CardPanel card = MakeCard("Top-strip actions", y, 132);
+            CardPanel card = MakeCard("Top-strip actions", y, 126);
 
             _chkTopActions = MakeToggle("Enable top-strip action picker (swipe left/right along the top)", S(26));
             _chkTopActions.Checked = config.TopActionsEnabled;
@@ -375,12 +380,12 @@ namespace SideSlide
             }
             UpdateTopActionControls();
 
-            return y + S(132) + S(6);
+            return y + S(126) + S(6);
         }
 
         private int BuildResponseAndOsd(int y, AppConfig config)
         {
-            CardPanel card = MakeCard("Touch response and on-screen display", y, 156);
+            CardPanel card = MakeCard("Touch response and on-screen display", y, 134);
 
             int sensitivityValue = (int)Math.Round(config.Sensitivity * 100.0);
             _tbSensitivity = MakeTrackBar(20, 300, 5, 25, sensitivityValue);
@@ -474,7 +479,7 @@ namespace SideSlide
             };
             AddRow(card, "Visible for", S(130), _tbDuration, _lblDuration);
 
-            return y + S(156) + S(6);
+            return y + S(134) + S(6);
         }
 
         private int BuildFooter(int y)

@@ -14,8 +14,8 @@ namespace SideSlide
         public bool InvertDirection = false;
         public bool TipShown = false;
         public double Sensitivity = 1.0;
-        public double EdgeWidth = 0.12;
-        public double ActivationDistance = 0.03;
+        public double EdgeWidth = 0.10;
+        public double ActivationDistance = 0.02;
         public bool AdaptiveFine = true;
         public bool MuteAtZero = true;
         public bool OsdAtTop = false;
@@ -27,6 +27,7 @@ namespace SideSlide
         public string TopAction3 = QuickActions.Copy;
         public string TopAction4 = QuickActions.Paste;
         public string TopAction5 = QuickActions.SelectAll;
+        public bool ShowGestureOverlay = false;  // Visual touchpad zone overlay
 
         public static AppConfig Load()
         {
@@ -67,6 +68,7 @@ namespace SideSlide
                             case "top_action_3": c.TopAction3 = QuickActions.Normalize(val, c.TopAction3); break;
                             case "top_action_4": c.TopAction4 = QuickActions.Normalize(val, c.TopAction4); break;
                             case "top_action_5": c.TopAction5 = QuickActions.Normalize(val, c.TopAction5); break;
+                            case "show_gesture_overlay": c.ShowGestureOverlay = ParseBool(val, c.ShowGestureOverlay); break;
                         }
                     }
                 }
@@ -115,6 +117,7 @@ namespace SideSlide
                 sb.AppendLine("top_action_3=" + TopAction3);
                 sb.AppendLine("top_action_4=" + TopAction4);
                 sb.AppendLine("top_action_5=" + TopAction5);
+                sb.AppendLine("show_gesture_overlay=" + BoolText(ShowGestureOverlay));
                 sb.AppendLine("tip_shown=" + BoolText(TipShown));
                 File.WriteAllText(AppPaths.SettingsFile, sb.ToString(), new UTF8Encoding(false));
             }
@@ -145,6 +148,7 @@ namespace SideSlide
             TopAction3 = other.TopAction3;
             TopAction4 = other.TopAction4;
             TopAction5 = other.TopAction5;
+            ShowGestureOverlay = other.ShowGestureOverlay;
         }
 
         /// <summary>Action key configured for a picker slot (0..4), or "none".</summary>

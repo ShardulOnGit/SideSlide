@@ -21,6 +21,7 @@ namespace SideSlide
         private readonly OsdForm _osd;
         private readonly TouchpadReader _reader;
         private readonly GestureController _controller;
+        private readonly GestureOverlayForm _gestureOverlay;
         private readonly string _exePath;
 
         private readonly NotifyIcon _tray;
@@ -34,6 +35,7 @@ namespace SideSlide
         private readonly ToolStripMenuItem _miInvert;
         private readonly ToolStripMenuItem _miPin;
         private readonly ToolStripMenuItem _miAutoStart;
+        private readonly ToolStripMenuItem _miShowGestureOverlay;
         private readonly ToolStripMenuItem[] _sensitivityItems;
 
         private readonly Timer _watchdog;
@@ -69,6 +71,12 @@ namespace SideSlide
             _volume.MuteAtZero = _config.MuteAtZero;
             _osd.Configure(_config.OsdAtTop, _config.OsdDurationMs);
 
+            // Gesture overlay (visual touchpad zone guide)
+            float dpiScale = NativeMethods.GetSystemDpiScale();
+            _gestureOverlay = new GestureOverlayForm(dpiScale);
+            _gestureOverlay.UpdateConfig(_config);
+            _gestureOverlay.SetVisible(_config.ShowGestureOverlay);
+
             _controller = new GestureController(_config, _settings, _volume, _brightness, _osd);
 
             _reader = new TouchpadReader();
@@ -97,6 +105,7 @@ namespace SideSlide
             }
 
             _miAutoStart = new ToolStripMenuItem("Start with Windows (sign-in)", null, OnToggleAutoStart);
+            _miShowGestureOverlay = new ToolStripMenuItem("Show gesture zones", null, OnToggleGestureOverlay);
 
             _menu.Items.Add(new ToolStripMenuItem("Settings...", null, OnOpenSettingsDialog));
             _menu.Items.Add(new ToolStripSeparator());
@@ -106,6 +115,7 @@ namespace SideSlide
             _menu.Items.Add(_miPin);
             _menu.Items.Add(miSensitivity);
             _menu.Items.Add(_miAutoStart);
+            _menu.Items.Add(_miShowGestureOverlay);
             _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add(new ToolStripMenuItem("How to use", null, delegate { ShowHelp(); }));
             _menu.Items.Add(new ToolStripMenuItem("Open settings file", null, OnOpenSettings));
@@ -290,6 +300,14 @@ namespace SideSlide
             SyncMenu();
         }
 
+        private void OnToggleGestureOverlay(object sender, EventArgs e)
+        {
+            _config.ShowGestureOverlay = !_config.ShowGestureOverlay;
+            _config.Save();
+            _gestureOverlay.SetVisible(_config.ShowGestureOverlay);
+            SyncMenu();
+        }
+
         private void OnReloadSettings(object sender, EventArgs e)
         {
             try
@@ -423,6 +441,8 @@ namespace SideSlide
             _settings.AdaptiveFine = _config.AdaptiveFine;
             _volume.MuteAtZero = _config.MuteAtZero;
             _osd.Configure(_config.OsdAtTop, _config.OsdDurationMs);
+            _gestureOverlay.UpdateConfig(_config);
+            _gestureOverlay.SetVisible(_config.ShowGestureOverlay);
         }
 
         private void SyncMenu()
@@ -433,6 +453,7 @@ namespace SideSlide
             _miPin.Checked = _config.PinCursor;
             try { _miAutoStart.Checked = AutoStart.IsEnabled(); }
             catch (Exception) { _miAutoStart.Checked = false; }
+            _miShowGestureOverlay.Checked = _config.ShowGestureOverlay;
             for (int i = 0; i < _sensitivityItems.Length; i++)
             {
                 double level = (double)_sensitivityItems[i].Tag;
@@ -554,6 +575,7 @@ namespace SideSlide
                 try { _volume.Dispose(); } catch { }
                 try { _brightness.Dispose(); } catch { }
                 try { _osd.Close(); _osd.Dispose(); } catch { }
+                try { _gestureOverlay.Dispose(); } catch { }
                 try { _menu.Dispose(); } catch { }
                 try { _icon.Dispose(); } catch { }
                 try { if (_iconHandle != IntPtr.Zero) NativeMethods.DestroyIcon(_iconHandle); } catch { }
