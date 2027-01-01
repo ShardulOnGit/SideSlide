@@ -43,6 +43,7 @@ final class SettingsViewController: NSViewController {
     private var topActionPopups: [NSPopUpButton] = []
     private var touchpadPreview: TouchpadPreviewView!
     private var sliderFormatters: [ObjectIdentifier: (Double) -> String] = [:]
+    private var sliderSteps: [ObjectIdentifier: Double] = [:]
     private var brightnessLabels: [String: NSTextField] = [:]
     private var brightnessSliders: [String: NSSlider] = [:]
 
@@ -603,7 +604,7 @@ final class SettingsViewController: NSViewController {
         titleLabel.widthAnchor.constraint(equalToConstant: 110).isActive = true
 
         let newSlider = NSSlider(value: value, minValue: min, maxValue: max, target: self, action: action)
-        newSlider.numberOfTickMarks = min(50, Int((max - min) / step) + 1)
+        newSlider.numberOfTickMarks = 0
         newSlider.allowsTickMarkValuesOnly = false
         newSlider.translatesAutoresizingMaskIntoConstraints = false
         newSlider.widthAnchor.constraint(equalToConstant: 240).isActive = true
@@ -619,8 +620,9 @@ final class SettingsViewController: NSViewController {
         row.addArrangedSubview(newSlider)
         row.addArrangedSubview(valueLabel)
 
-        // Keep the value formatter so sliderChanged can refresh the label.
+        // Keep the value formatter and step so sliderChanged can snap and refresh the label.
         sliderFormatters[ObjectIdentifier(newSlider)] = format
+        sliderSteps[ObjectIdentifier(newSlider)] = step
 
         return row
     }
@@ -775,7 +777,15 @@ final class SettingsViewController: NSViewController {
     }
 
     @objc private func sliderChanged(_ sender: NSSlider) {
-        let formatted = sliderFormatters[ObjectIdentifier(sender)]?(sender.doubleValue) ?? ""
+        let id = ObjectIdentifier(sender)
+        if let step = sliderSteps[id], step > 0 {
+            let snapped = (sender.doubleValue / step).rounded() * step
+            let clamped = Swift.min(sender.maxValue, Swift.max(sender.minValue, snapped))
+            if abs(clamped - sender.doubleValue) > 1e-9 {
+                sender.doubleValue = clamped
+            }
+        }
+        let formatted = sliderFormatters[id]?(sender.doubleValue) ?? ""
 
         if sender === sensitivitySlider {
             config.sensitivity = sender.doubleValue
