@@ -18,9 +18,10 @@ let package = Package(
         .executableTarget(
             name: "SideSlideMac",
             path: "Sources/SideSlideMac",
-            resources: [
-                .process("Resources")
-            ]
+            // Resources are consumed by build.sh when creating the .app bundle
+            // (iconutil + generated Info.plist). SwiftPM forbids Info.plist as a
+            // target resource, so keep the folder out of the compiled target.
+            exclude: ["Resources"]
         )
     ]
 )

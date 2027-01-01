@@ -70,7 +70,12 @@ jobs:
       - name: Prepare release assets and notes
         id: prep
         run: |
-          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > tag-notes.md || true
+          NOTES_FILE=".github/release-notes/${GITHUB_REF_NAME}.md"
+          if [ -f "$NOTES_FILE" ]; then
+            cp "$NOTES_FILE" tag-notes.md
+          else
+            git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > tag-notes.md || true
+          fi
           mkdir -p release-assets
           cp dist/SideSlide.exe release-assets/SideSlide.exe
           WIN_SHA="$(sha256sum release-assets/SideSlide.exe | cut -d' ' -f1)"
@@ -122,6 +127,8 @@ jobs:
 
   update-package-managers:
     needs: release
+    # Always evaluate so a failed (optional) macOS build does not skip the manifest refresh.
+    if: always() && needs.release.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
