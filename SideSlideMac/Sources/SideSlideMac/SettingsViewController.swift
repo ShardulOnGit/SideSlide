@@ -289,6 +289,10 @@ final class SettingsViewController: NSViewController {
                 popup.lastItem?.image = NSImage(systemSymbolName: action.symbol, accessibilityDescription: action.label)
                 popup.lastItem?.representedObject = action.key
             }
+            // Add "Run Shortcut..." option
+            popup.addItem(withTitle: "Run Shortcut...")
+            popup.lastItem?.image = NSImage(systemSymbolName: "shortcuts", accessibilityDescription: "Run Shortcut")
+            popup.lastItem?.representedObject = "shortcut:__picker__"
             popup.target = self
             popup.action = #selector(topActionChanged(_:))
             popup.tag = i
@@ -683,12 +687,57 @@ final class SettingsViewController: NSViewController {
     @objc private func topActionChanged(_ sender: NSPopUpButton) {
         let slot = sender.tag
         if let key = sender.selectedItem?.representedObject as? String {
-            if slot < config.topActions.count {
-                config.topActions[slot] = key
+            if key == "shortcut:__picker__" {
+                // Show shortcut picker dialog
+                showShortcutPicker(for: sender, slot: slot)
             } else {
-                config.topActions.append(key)
+                if slot < config.topActions.count {
+                    config.topActions[slot] = key
+                } else {
+                    config.topActions.append(key)
+                }
             }
         }
+    }
+
+    private func showShortcutPicker(for popup: NSPopUpButton, slot: Int) {
+        let shortcuts = ShortcutManager.shared.listShortcuts()
+
+        let alert = NSAlert()
+        alert.messageText = "Select a Shortcut"
+        alert.informativeText = "Choose a shortcut to run from the top-strip picker (Slot \(slot + 1))."
+
+        let popupButton = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 300, height: 28))
+        popupButton.addItem(withTitle: "Cancel")
+        popupButton.lastItem?.representedObject = "cancel"
+        for shortcut in shortcuts {
+            popupButton.addItem(withTitle: shortcut.name)
+            popupButton.lastItem?.representedObject = shortcut.name
+        }
+        alert.accessoryView = popupButton
+
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+
+        let response = alert.runModal()
+        guard response == .alertFirstButtonReturn,
+              let selectedKey = popupButton.selectedItem?.representedObject as? String,
+              selectedKey != "cancel" else {
+            // User cancelled - revert to first item
+            if popup.itemArray.count > 1 {
+                popup.selectItem(at: 0)
+            }
+            return
+        }
+
+        let shortcutKey = QuickAction.makeShortcutAction(name: selectedKey).key
+        if slot < config.topActions.count {
+            config.topActions[slot] = shortcutKey
+        } else {
+            config.topActions.append(shortcutKey)
+        }
+        // Update the main popup to show the selected shortcut
+        popup.selectItem(withTitle: "Shortcut: \(selectedKey)")
     }
 
     @objc private func sliderChanged(_ sender: NSSlider) {

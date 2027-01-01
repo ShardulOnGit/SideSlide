@@ -59,6 +59,8 @@ struct QuickAction: Codable, Hashable {
     let label: String
     let symbol: String // SF Symbol name
 
+    static let shortcutPrefix = "shortcut:"
+
     static let all: [QuickAction] = [
         .none,
         .micMute,
@@ -88,7 +90,18 @@ struct QuickAction: Codable, Hashable {
 
     static let byKey: [String: QuickAction] = Dictionary(uniqueKeysWithValues: all.map { ($0.key, $0) })
 
-    static func find(_ key: String) -> QuickAction? { byKey[key] ?? .none }
+    static func find(_ key: String) -> QuickAction? {
+        if key.hasPrefix(shortcutPrefix) {
+            let shortcutName = String(key.dropFirst(shortcutPrefix.count))
+            return QuickAction(key: key, label: "Shortcut: \(shortcutName)", symbol: "shortcuts")
+        }
+        return byKey[key] ?? .none
+    }
+
+    /// Create a custom shortcut action
+    static func makeShortcutAction(name: String) -> QuickAction {
+        return QuickAction(key: shortcutPrefix + name, label: "Shortcut: \(name)", symbol: "shortcuts")
+    }
 
     // --- predefined actions ---
     static let none           = QuickAction(key: "none",           label: "None",           symbol: "minus")
@@ -143,7 +156,16 @@ struct QuickAction: Codable, Hashable {
         case "volume_mute":  audio.setOutputMute(!audio.getOutputMute())
         case "sleep":        sleepSystem()
         case "settings":     NotificationCenter.default.post(name: .openSettings, object: nil)
-        default: return
+        default:
+            if key.hasPrefix(QuickAction.shortcutPrefix) {
+                let shortcutName = String(key.dropFirst(QuickAction.shortcutPrefix.count))
+                ShortcutManager.shared.runShortcutAsync(name: shortcutName) { result in
+                    if case .failure(let error) = result {
+                        print("Shortcut failed: \(error)")
+                    }
+                }
+            }
+            return
         }
     }
 
