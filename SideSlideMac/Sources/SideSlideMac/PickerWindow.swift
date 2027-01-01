@@ -10,7 +10,7 @@ final class PickerWindow: NSWindow {
     private let cellIdentifier = NSUserInterfaceItemIdentifier("ActionCell")
 
     var selectedAction: QuickAction? {
-        guard selectedIndex < actions.count else { return nil }
+        guard selectedIndex >= 0 && selectedIndex < actions.count else { return nil }
         return actions[selectedIndex]
     }
 

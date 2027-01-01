@@ -18,11 +18,11 @@ struct AppConfig: Codable {
     var osdDurationMs: Int = 1300
     var topActionsEnabled: Bool = true
     var topActions: [String] = [
-        QuickAction.micMute,
-        QuickAction.screenshot,
-        QuickAction.copy,
-        QuickAction.paste,
-        QuickAction.selectAll
+        QuickAction.micMute.key,
+        QuickAction.screenshot.key,
+        QuickAction.copy.key,
+        QuickAction.paste.key,
+        QuickAction.selectAll.key
     ]
     var displayBrightnessOverrides: [String: Double] = [:]  // Per-monitor brightness
     var hapticFeedbackEnabled: Bool = true  // Trackpad haptic feedback
@@ -96,7 +96,7 @@ struct QuickAction: Codable, Hashable {
             let shortcutName = String(key.dropFirst(shortcutPrefix.count))
             return QuickAction(key: key, label: "Shortcut: \(shortcutName)", symbol: "shortcuts")
         }
-        return byKey[key] ?? .none
+        return byKey[key] ?? QuickAction.none
     }
 
     /// Create a custom shortcut action
@@ -136,22 +136,22 @@ struct QuickAction: Codable, Hashable {
         case "none": return
         case "mic_mute":     audio.toggleInputMute()
         case "screenshot":   takeScreenshot()
-        case "copy":         sendKeys(.command, "c")
-        case "paste":        sendKeys(.command, "v")
-        case "select_all":   sendKeys(.command, "a")
-        case "undo":         sendKeys(.command, "z")
-        case "redo":         sendKeys(.command, .shift, "z")
+        case "copy":         sendKey(8, modifiers: [.command])          // C
+        case "paste":        sendKey(9, modifiers: [.command])          // V
+        case "select_all":   sendKey(0, modifiers: [.command])          // A
+        case "undo":         sendKey(6, modifiers: [.command])          // Z
+        case "redo":         sendKey(6, modifiers: [.command, .shift])  // Shift+Z
         case "lock_screen":  lockScreen()
-        case "show_desktop": sendKeys(.command, "h") // Mission Control shows desktop
-        case "minimize_all": sendKeys(.command, .option, "m")
-        case "restore_windows": sendKeys(.command, .option, "m") // toggle
-        case "switch_window": sendKeys(.command, .tab)
-        case "task_view":    sendKeys(.control, .upArrow)
-        case "notifications": sendKeys(.command, .option, "n")
-        case "record_screen": sendKeys(.command, .shift, "5")
-        case "play_pause":   sendMediaKey(NX_KEYTYPE_PLAY)
-        case "next_track":   sendMediaKey(NX_KEYTYPE_NEXT)
-        case "prev_track":   sendMediaKey(NX_KEYTYPE_PREVIOUS)
+        case "show_desktop": sendKey(4, modifiers: [.command])          // H
+        case "minimize_all": sendKey(46, modifiers: [.command, .option]) // M
+        case "restore_windows": sendKey(46, modifiers: [.command, .option]) // toggle
+        case "switch_window": sendKey(48, modifiers: [.command])        // Tab
+        case "task_view":    sendKey(126, modifiers: [.control])        // Up arrow
+        case "notifications": sendKey(45, modifiers: [.command, .option]) // N
+        case "record_screen": sendKey(23, modifiers: [.command, .shift]) // 5
+        case "play_pause":   sendMediaKey(Int32(NX_KEYTYPE_PLAY))
+        case "next_track":   sendMediaKey(Int32(NX_KEYTYPE_NEXT))
+        case "prev_track":   sendMediaKey(Int32(NX_KEYTYPE_PREVIOUS))
         case "volume_up":    audio.adjustOutputVolume(by: 0.05)
         case "volume_down":  audio.adjustOutputVolume(by: -0.05)
         case "volume_mute":  audio.setOutputMute(!audio.getOutputMute())
@@ -170,53 +170,63 @@ struct QuickAction: Codable, Hashable {
         }
     }
 
-    private func sendKeys(_ modifiers: NSEvent.ModifierFlags, _ chars: String...) {
-        let src = CGEventSource(stateID: .hidSystemState)!
-        for c in chars {
-            let keyCode = keyCodeForChar(c)
-            let down = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: true)!
-            let up = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: false)!
-            down.flags = modifiers
-            up.flags = modifiers
-            down.post(tap: .cghidEventTap)
-            up.post(tap: .cghidEventTap)
+    /// Converts AppKit modifier flags into CoreGraphics event flags.
+    private func cgFlags(from modifiers: [NSEvent.ModifierFlags]) -> CGEventFlags {
+        var flags: CGEventFlags = []
+        for modifier in modifiers {
+            if modifier.contains(.command) { flags.insert(.maskCommand) }
+            if modifier.contains(.shift) { flags.insert(.maskShift) }
+            if modifier.contains(.option) { flags.insert(.maskAlternate) }
+            if modifier.contains(.control) { flags.insert(.maskControl) }
         }
+        return flags
     }
 
-    private func sendKeys(_ keys: NSEvent.ModifierFlags...) {
-        let src = CGEventSource(stateID: .hidSystemState)!
-        let keyCode = keyCodeForModifier(keys.first!)
-        let down = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: true)!
-        let up = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: false)!
-        down.flags = keys.reduce([], { $0.union($1) })
-        up.flags = down.flags
+    /// Posts a synthesized keyboard shortcut for the given virtual key code.
+    private func sendKey(_ keyCode: CGKeyCode, modifiers: [NSEvent.ModifierFlags]) {
+        guard let src = CGEventSource(stateID: .hidSystemState),
+              let down = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: true),
+              let up = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: false) else {
+            return
+        }
+        let flags = cgFlags(from: modifiers)
+        down.flags = flags
+        up.flags = flags
         down.post(tap: .cghidEventTap)
         up.post(tap: .cghidEventTap)
     }
 
-    private func keyCodeForChar(_ c: String) -> CGKeyCode {
-        let map: [String: CGKeyCode] = [
-            "c": 8, "v": 9, "a": 0, "z": 6, "h": 4, "m": 46, "n": 45, "5": 23
-        ]
-        return map[c] ?? 0
-    }
-
-    private func keyCodeForModifier(_ m: NSEvent.ModifierFlags) -> CGKeyCode {
-        if m.contains(.command) { return 55 }
-        if m.contains(.option) { return 58 }
-        if m.contains(.control) { return 59 }
-        if m.contains(.shift) { return 56 }
-        return 126 // up arrow
-    }
-
-    private func sendMediaKey(_ key: UInt32) {
-        NSEvent.postEvent(NSEventType(NX_SYSDEFINED), location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: Int16(key), data1: 0, data2: 0)
+    private func sendMediaKey(_ key: Int32) {
+        let keyCode = Int((key << 16) | (0xA << 8))
+        let upCode = Int((key << 16) | (0xB << 8))
+        if let down = NSEvent.otherEvent(with: .systemDefined,
+                                         location: .zero,
+                                         modifierFlags: [],
+                                         timestamp: 0,
+                                         windowNumber: 0,
+                                         context: nil,
+                                         subtype: 8,
+                                         data1: keyCode,
+                                         data2: -1)?.cgEvent {
+            down.post(tap: .cghidEventTap)
+        }
+        if let up = NSEvent.otherEvent(with: .systemDefined,
+                                       location: .zero,
+                                       modifierFlags: [],
+                                       timestamp: 0,
+                                       windowNumber: 0,
+                                       context: nil,
+                                       subtype: 8,
+                                       data1: upCode,
+                                       data2: -1)?.cgEvent {
+            up.post(tap: .cghidEventTap)
+        }
     }
 
     // Mic mute now handled by AudioManager.shared.toggleInputMute()
 
     private func takeScreenshot() {
-        sendKeys(.command, .shift, "4")
+        sendKey(21, modifiers: [.command, .shift]) // number 4 key
     }
 
     private func lockScreen() {
@@ -286,9 +296,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.addItem(NSMenuItem(title: "SideSlide", action: nil, keyEquivalent: ""))
         menu.addItem(NSMenuItem.separator())
-        menu.addItem(NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ","))
-        menu.addItem(NSMenuItem(title: "Enabled", action: #selector(toggleEnabled), keyEquivalent: "e")
-            .with(state: config.enabled ? .on : .off))
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+        let enabledItem = NSMenuItem(title: "Enabled", action: #selector(toggleEnabled), keyEquivalent: "e")
+        enabledItem.target = self
+        enabledItem.state = config.enabled ? .on : .off
+        menu.addItem(enabledItem)
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu

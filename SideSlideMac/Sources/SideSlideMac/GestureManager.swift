@@ -4,6 +4,14 @@ import CoreGraphics
 // MARK: - Gesture Manager
 
 final class GestureManager {
+    // CGEvent scroll phase values from CGEventTypes.h (not all are imported into Swift).
+    private enum ScrollPhase {
+        static let began: Int64 = 1
+        static let changed: Int64 = 2
+        static let ended: Int64 = 4
+        static let cancelled: Int64 = 8
+    }
+
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var config: AppConfig
@@ -27,19 +35,15 @@ final class GestureManager {
     }
 
     func start() {
-        let mask = (1 << CGEventType.touchpadGesture.rawValue) |
-                   (1 << CGEventType.scrollWheel.rawValue) |
-                   (1 << CGEventType.leftMouseDown.rawValue) |
-                   (1 << CGEventType.leftMouseUp.rawValue) |
-                   (1 << CGEventType.rightMouseDown.rawValue) |
-                   (1 << CGEventType.rightMouseUp.rawValue) |
-                   (1 << CGEventType.mouseMoved.rawValue)
+        // Trackpad two-finger scrolls are delivered as scrollWheel events with
+        // CGEventField.scrollWheelEventScrollPhase (began/changed/ended).
+        let mask = CGEventMask(1 << CGEventType.scrollWheel.rawValue)
 
         eventTap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
-            eventsOfInterest: CGEventMask(mask),
+            eventsOfInterest: mask,
             callback: { _, type, event, refcon in
                 let manager = Unmanaged<GestureManager>.fromOpaque(refcon!).takeUnretainedValue()
                 return manager.handleEvent(type: type, event: event)
@@ -61,67 +65,47 @@ final class GestureManager {
     func stop() {
         if let tap = eventTap {
             CGEvent.tapEnable(tap: tap, enable: false)
-            CFRunLoopRemoveSource(CFRunLoopGetCurrent(), runLoopSource, .commonModes)
+            if let source = runLoopSource {
+                CFRunLoopRemoveSource(CFRunLoopGetCurrent(), source, .commonModes)
+            }
             eventTap = nil
             runLoopSource = nil
         }
     }
 
     private func handleEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        guard config.enabled else { return Unmanaged.passRetained(event) }
+        guard config.enabled else { return Unmanaged.passUnretained(event) }
 
-        switch type {
-        case .touchpadGesture:
-            handleTouchpadGesture(event)
-        case .scrollWheel:
+        if type == .scrollWheel {
             handleScrollWheel(event)
-        case .leftMouseDown, .rightMouseDown:
-            lastTouchPoint = event.location
-            lastTouchTime = CACurrentMediaTime()
-        case .leftMouseUp, .rightMouseUp:
-            endGesture()
-        case .mouseMoved:
-            updateGesturePosition(event.location)
-        default:
-            break
         }
-        return Unmanaged.passRetained(event)
-    }
-
-    private func handleTouchpadGesture(_ event: CGEvent) {
-        let phase = event.getIntegerValueField(.gesturePhase)
-        let dx = event.getDoubleValueField(.scrollWheelEventDeltaAxis1)
-        let dy = event.getDoubleValueField(.scrollWheelEventDeltaAxis2)
-
-        if phase == kCGEventGesturePhaseBegan {
-            startGesture(at: event.location)
-        } else if phase == kCGEventGesturePhaseEnded || phase == kCGEventGesturePhaseCancelled {
-            endGesture()
-        } else if phase == kCGEventGesturePhaseUpdated {
-            updateGesture(deltaX: dx, deltaY: dy)
-        }
+        return Unmanaged.passUnretained(event)
     }
 
     private func handleScrollWheel(_ event: CGEvent) {
-        // Two-finger scroll on trackpad also comes as scrollWheel with momentum phase
-        let phase = event.getIntegerValueField(.scrollWheelEventMomentumPhase)
+        // Only finger-driven scroll phases are treated as gestures; momentum
+        // events (after fingers are lifted) are ignored.
+        let phase = event.getIntegerValueField(.scrollWheelEventScrollPhase)
+        let dx = event.getDoubleValueField(.scrollWheelEventDeltaAxis1)
         let dy = event.getDoubleValueField(.scrollWheelEventDeltaAxis2)
+        let point = event.location
 
-        if phase == kCGScrollWheelEventMomentumPhaseBegan {
-            startGesture(at: event.location)
-        } else if phase == kCGScrollWheelEventMomentumPhaseEnded || phase == kCGScrollWheelEventMomentumPhaseCancelled {
+        if phase == ScrollPhase.began {
+            startGesture(at: point)
+        } else if phase == ScrollPhase.changed {
+            updateGesturePosition(point)
+            updateGesture(deltaX: dx, deltaY: dy)
+        } else if phase == ScrollPhase.ended || phase == ScrollPhase.cancelled {
             endGesture()
-        } else if phase == kCGScrollWheelEventMomentumPhaseNone {
-            // Continuous scroll - treat as gesture update if we have active gesture
-            if activeGesture != nil {
-                updateGesture(deltaX: 0, deltaY: dy)
-            }
         }
     }
 
     private func startGesture(at point: CGPoint) {
-        let screenWidth = NSScreen.main?.frame.width ?? 1920
-        let screenHeight = NSScreen.main?.frame.height ?? 1080
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        let screenWidth = screen?.frame.width ?? 1920
+        let screenHeight = screen?.frame.height ?? 1080
+        // CGEvent locations use global display coordinates: origin at the
+        // top-left of the main display, with y increasing downward.
 
         // Determine zone: left edge, right edge, or top strip.
         // Gesture zone size (0.5x-2.0x) scales edge width and start distance together.
@@ -138,7 +122,7 @@ final class GestureManager {
         } else if point.x > screenWidth - edgeThreshold {
             // Right edge: default = volume, swapped = brightness
             zone = config.swapSides ? .right : .left
-        } else if point.y > screenHeight - topThreshold && config.topActionsEnabled {
+        } else if point.y < topThreshold && config.topActionsEnabled {
             zone = .top
         }
 
@@ -147,8 +131,9 @@ final class GestureManager {
         activeGesture = ActiveGesture(
             zone: zone,
             startPoint: point,
+            currentPoint: point,
             startTime: CACurrentMediaTime(),
-            activationDistance: screenHeight * effectiveActivation
+            activationDistance: Double(screenHeight) * effectiveActivation
         )
 
         // Haptic feedback: gesture zone detected
@@ -168,11 +153,13 @@ final class GestureManager {
     private func updateGesture(deltaX: Double, deltaY: Double) {
         guard var g = activeGesture else { return }
 
-        let distance = hypot(g.currentPoint.x - g.startPoint.x, g.currentPoint.y - g.startPoint.y)
+        let dx = Double(g.currentPoint.x - g.startPoint.x)
+        let dy = Double(g.currentPoint.y - g.startPoint.y)
+        let distance = hypot(dx, dy)
         if !g.activated && distance < g.activationDistance {
             return
         }
-        
+
         // Haptic feedback: gesture activated (first time crossing threshold)
         let wasActivated = g.activated
         g.activated = true
@@ -202,10 +189,10 @@ final class GestureManager {
 
     private func endGesture() {
         guard let g = activeGesture else { return }
-        
+
         // Haptic feedback: gesture cancelled/completed
         haptics.gestureCancelled()
-        
+
         if g.zone == .top {
             hidePicker()
         }

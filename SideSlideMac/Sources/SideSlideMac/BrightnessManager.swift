@@ -242,13 +242,13 @@ final class BuiltInDisplay: AnyDisplay {
 
     func getBrightness() -> Double {
         var brightness: Float = 0.5
-        let kr = IODisplayGetFloatParameter(service, IOOptionBits(kIODisplayNoOptionalParameters), brightnessKey as CFString, &brightness)
+        let kr = IODisplayGetFloatParameter(service, IOOptionBits(0), brightnessKey as CFString, &brightness)
         return kr == KERN_SUCCESS ? Double(brightness) : 0.5
     }
 
     func setBrightness(_ value: Double) {
         let floatValue = Float(max(0.0, min(1.0, value)))
-        _ = IODisplaySetFloatParameter(service, IOOptionBits(kIODisplayNoOptionalParameters), brightnessKey as CFString, floatValue)
+        _ = IODisplaySetFloatParameter(service, IOOptionBits(0), brightnessKey as CFString, floatValue)
     }
 }
 

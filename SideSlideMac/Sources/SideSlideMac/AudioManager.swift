@@ -101,7 +101,7 @@ final class AudioManager {
     /// Set master output volume (0.0–1.0).
     func setOutputVolume(_ value: Double) {
         guard defaultOutputDevice != kAudioObjectUnknown else { return }
-        let clamped = Float32(max(0.0, min(1.0, value)))
+        var clamped = Float32(max(0.0, min(1.0, value)))
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
             mScope: kAudioDevicePropertyScopeOutput,

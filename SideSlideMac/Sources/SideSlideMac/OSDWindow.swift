@@ -69,7 +69,7 @@ final class OSDWindow: NSWindow {
         titleLabel.textColor = .labelColor
 
         let valueLabel = NSTextField(labelWithString: "\(Int(value * 100))%")
-        valueLabel.font = .systemFont(ofSize: 28, weight: .bold, design: .rounded)
+        valueLabel.font = NSFont.systemFont(ofSize: 28, weight: .bold)
         valueLabel.textColor = .labelColor
 
         stackView.addArrangedSubview(progressView)

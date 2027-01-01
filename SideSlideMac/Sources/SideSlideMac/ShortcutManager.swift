@@ -34,7 +34,8 @@ final class ShortcutManager {
 
         guard task.terminationStatus == 0,
               let data = try? pipe.fileHandleForReading.readToEnd(),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+              let raw = try? JSONSerialization.jsonObject(with: data),
+              let json = raw as? [[String: Any]] else {
             return []
         }
 

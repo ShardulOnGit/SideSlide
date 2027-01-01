@@ -42,6 +42,9 @@ final class SettingsViewController: NSViewController {
 
     private var topActionPopups: [NSPopUpButton] = []
     private var touchpadPreview: TouchpadPreviewView!
+    private var sliderFormatters: [ObjectIdentifier: (Double) -> String] = [:]
+    private var brightnessLabels: [String: NSTextField] = [:]
+    private var brightnessSliders: [String: NSSlider] = [:]
 
     init(config: AppConfig, onSave: @escaping (AppConfig) -> Void) {
         self.initialConfig = config
@@ -221,37 +224,39 @@ final class SettingsViewController: NSViewController {
         content.spacing = 10
         content.alignment = .leading
 
+        let controlAction = #selector(controlChanged(_:))
+
         // Enable edge sliders
-        enabledSwitch = makeSwitch(title: "Enable edge sliders", action: #selector(controlChanged(_:)))
-        content.addArrangedSubview(enabledSwitch)
+        enabledSwitch = makeSwitch(action: controlAction)
+        content.addArrangedSubview(makeSwitchRow(title: "Enable edge sliders", toggle: enabledSwitch))
 
         // Swap sides
-        swapSidesSwitch = makeSwitch(title: "Swap sides (left = volume, right = brightness)", action: #selector(controlChanged(_:)))
-        content.addArrangedSubview(swapSidesSwitch)
+        swapSidesSwitch = makeSwitch(action: controlAction)
+        content.addArrangedSubview(makeSwitchRow(title: "Swap sides (left = volume, right = brightness)", toggle: swapSidesSwitch))
 
         // Invert direction
-        invertDirectionSwitch = makeSwitch(title: "Invert slide direction", action: #selector(controlChanged(_:)))
-        content.addArrangedSubview(invertDirectionSwitch)
+        invertDirectionSwitch = makeSwitch(action: controlAction)
+        content.addArrangedSubview(makeSwitchRow(title: "Invert slide direction", toggle: invertDirectionSwitch))
 
         // Pin cursor
-        pinCursorSwitch = makeSwitch(title: "Pin cursor while sliding", action: #selector(controlChanged(_:)))
-        content.addArrangedSubview(pinCursorSwitch)
+        pinCursorSwitch = makeSwitch(action: controlAction)
+        content.addArrangedSubview(makeSwitchRow(title: "Pin cursor while sliding", toggle: pinCursorSwitch))
 
         // Adaptive fine
-        adaptiveFineSwitch = makeSwitch(title: "Adaptive fine control (slow slides give finer steps)", action: #selector(controlChanged(_:)))
-        content.addArrangedSubview(adaptiveFineSwitch)
+        adaptiveFineSwitch = makeSwitch(action: controlAction)
+        content.addArrangedSubview(makeSwitchRow(title: "Adaptive fine control (slow slides give finer steps)", toggle: adaptiveFineSwitch))
 
         // Mute at zero
-        muteAtZeroSwitch = makeSwitch(title: "Mute audio when volume reaches 0%", action: #selector(controlChanged(_:)))
-        content.addArrangedSubview(muteAtZeroSwitch)
+        muteAtZeroSwitch = makeSwitch(action: controlAction)
+        content.addArrangedSubview(makeSwitchRow(title: "Mute audio when volume reaches 0%", toggle: muteAtZeroSwitch))
 
         // Auto-start
-        autoStartSwitch = makeSwitch(title: "Start with macOS (login)", action: #selector(controlChanged(_:)))
-        content.addArrangedSubview(autoStartSwitch)
+        autoStartSwitch = makeSwitch(action: controlAction)
+        content.addArrangedSubview(makeSwitchRow(title: "Start with macOS (login)", toggle: autoStartSwitch))
 
         // Haptic feedback
-        hapticFeedbackSwitch = makeSwitch(title: "Haptic feedback on trackpad gestures", action: #selector(controlChanged(_:)))
-        content.addArrangedSubview(hapticFeedbackSwitch)
+        hapticFeedbackSwitch = makeSwitch(action: controlAction)
+        content.addArrangedSubview(makeSwitchRow(title: "Haptic feedback on trackpad gestures", toggle: hapticFeedbackSwitch))
 
         return makeCard(title: "Controls", content: content)
     }
@@ -262,8 +267,8 @@ final class SettingsViewController: NSViewController {
         content.spacing = 12
         content.alignment = .leading
 
-        topActionsEnabledSwitch = makeSwitch(title: "Enable top-strip action picker (swipe left/right along the top)", action: #selector(topActionsToggled(_:)))
-        content.addArrangedSubview(topActionsEnabledSwitch)
+        topActionsEnabledSwitch = makeSwitch(action: #selector(topActionsToggled(_:)))
+        content.addArrangedSubview(makeSwitchRow(title: "Enable top-strip action picker (swipe left/right along the top)", toggle: topActionsEnabledSwitch))
 
         // 5 slots in a grid
         let grid = NSStackView()
@@ -492,10 +497,12 @@ final class SettingsViewController: NSViewController {
                 slider.identifier = NSUserInterfaceItemIdentifier(info.id)
 
                 let label = NSTextField(labelWithString: "\(Int(BrightnessManager.shared.getBrightness(for: info.id) * 100))%")
-                label.font = .systemFont(ofSize: 13, weight: .medium, design: .monospaced)
+                label.font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)
                 label.textColor = .controlAccentColor
                 label.widthAnchor.constraint(equalToConstant: 50).isActive = true
                 label.identifier = NSUserInterfaceItemIdentifier("label-\(info.id)")
+                brightnessSliders[info.id] = slider
+                brightnessLabels[info.id] = label
 
                 monitorRow.addArrangedSubview(nameLabel)
                 monitorRow.addArrangedSubview(typeLabel)
@@ -549,27 +556,31 @@ final class SettingsViewController: NSViewController {
 
     // MARK: - Control Factories
 
-    private func makeSwitch(title: String, action: Selector) -> NSView {
+    private func makeSwitch(action: Selector) -> NSSwitch {
+        let sw = NSSwitch()
+        sw.target = self
+        sw.action = action
+        return sw
+    }
+
+    private func makeSwitchRow(title: String, toggle: NSSwitch) -> NSView {
         let row = NSStackView()
         row.orientation = .horizontal
         row.spacing = 12
         row.alignment = .centerY
+        row.translatesAutoresizingMaskIntoConstraints = false
+        row.widthAnchor.constraint(equalToConstant: 448).isActive = true
 
         let label = NSTextField(labelWithString: title)
         label.font = .systemFont(ofSize: 13)
 
-        let sw = NSSwitch()
-        sw.target = self
-        sw.action = action
-
-        row.addArrangedSubview(label)
-        row.addArrangedSubview(sw)
-
-        // Add spacer to push switch to right
+        // Spacer pushes the switch to the trailing edge.
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        row.insertArrangedSubview(spacer, at: 1)
 
+        row.addArrangedSubview(label)
+        row.addArrangedSubview(spacer)
+        row.addArrangedSubview(toggle)
         return row
     }
 
@@ -591,23 +602,25 @@ final class SettingsViewController: NSViewController {
         titleLabel.font = .systemFont(ofSize: 13)
         titleLabel.widthAnchor.constraint(equalToConstant: 110).isActive = true
 
-        slider = NSSlider(value: value, minValue: min, maxValue: max, target: self, action: action)
-        slider.numberOfTickMarks = Int((max - min) / step) + 1
-        slider.allowsTickMarkValuesOnly = true
-        slider.translatesAutoresizingMaskIntoConstraints = false
-        slider.widthAnchor.constraint(equalToConstant: 240).isActive = true
+        let newSlider = NSSlider(value: value, minValue: min, maxValue: max, target: self, action: action)
+        newSlider.numberOfTickMarks = min(50, Int((max - min) / step) + 1)
+        newSlider.allowsTickMarkValuesOnly = false
+        newSlider.translatesAutoresizingMaskIntoConstraints = false
+        newSlider.widthAnchor.constraint(equalToConstant: 240).isActive = true
+        slider = newSlider
 
-        label = NSTextField(labelWithString: format(value))
-        label.font = .systemFont(ofSize: 13, weight: .medium, design: .monospaced)
-        label.textColor = .controlAccentColor
-        label.widthAnchor.constraint(equalToConstant: 60).isActive = true
+        let valueLabel = NSTextField(labelWithString: format(value))
+        valueLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+        valueLabel.textColor = .controlAccentColor
+        valueLabel.widthAnchor.constraint(equalToConstant: 60).isActive = true
+        label = valueLabel
 
         row.addArrangedSubview(titleLabel)
-        row.addArrangedSubview(slider)
-        row.addArrangedSubview(label)
+        row.addArrangedSubview(newSlider)
+        row.addArrangedSubview(valueLabel)
 
-        // Store formatter in tag for later use
-        objc_setAssociatedObject(slider, "formatter", format, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        // Keep the value formatter so sliderChanged can refresh the label.
+        sliderFormatters[ObjectIdentifier(newSlider)] = format
 
         return row
     }
@@ -615,16 +628,19 @@ final class SettingsViewController: NSViewController {
     // MARK: - Population & Sync
 
     private func populateControls() {
-        enabledSwitch.subviews.compactMap { $0 as? NSSwitch }.first?.state = config.enabled ? .on : .off
-        swapSidesSwitch.subviews.compactMap { $0 as? NSSwitch }.first?.state = config.swapSides ? .on : .off
-        pinCursorSwitch.subviews.compactMap { $0 as? NSSwitch }.first?.state = config.pinCursor ? .on : .off
-        invertDirectionSwitch.subviews.compactMap { $0 as? NSSwitch }.first?.state = config.invertDirection ? .on : .off
-        adaptiveFineSwitch.subviews.compactMap { $0 as? NSSwitch }.first?.state = config.adaptiveFine ? .on : .off
-        muteAtZeroSwitch.subviews.compactMap { $0 as? NSSwitch }.first?.state = config.muteAtZero ? .on : .off
-        topActionsEnabledSwitch.subviews.compactMap { $0 as? NSSwitch }.first?.state = config.topActionsEnabled ? .on : .off
-        autoStartSwitch.subviews.compactMap { $0 as? NSSwitch }.first?.state = isAutoStartEnabled() ? .on : .off
+        enabledSwitch.state = config.enabled ? .on : .off
+        swapSidesSwitch.state = config.swapSides ? .on : .off
+        pinCursorSwitch.state = config.pinCursor ? .on : .off
+        invertDirectionSwitch.state = config.invertDirection ? .on : .off
+        adaptiveFineSwitch.state = config.adaptiveFine ? .on : .off
+        muteAtZeroSwitch.state = config.muteAtZero ? .on : .off
+        topActionsEnabledSwitch.state = config.topActionsEnabled ? .on : .off
+        autoStartSwitch.state = isAutoStartEnabled() ? .on : .off
         osdAtTopSwitch.state = config.osdAtTop ? .on : .off
-        hapticFeedbackSwitch.subviews.compactMap { $0 as? NSSwitch }.first?.state = config.hapticFeedbackEnabled ? .on : .off
+        hapticFeedbackSwitch.state = config.hapticFeedbackEnabled ? .on : .off
+        if let desc = view.viewWithTag(999) as? NSTextField {
+            desc.stringValue = config.osdAtTop ? "Top of screen" : "Bottom of screen"
+        }
 
         sensitivitySlider.doubleValue = config.sensitivity
         sensitivityLabel.stringValue = String(format: "%.2fx", config.sensitivity)
@@ -632,6 +648,8 @@ final class SettingsViewController: NSViewController {
         edgeWidthLabel.stringValue = "\(Int(config.edgeWidth * 100))%"
         activationSlider.doubleValue = config.activationDistance
         activationLabel.stringValue = "\(Int(config.activationDistance * 100))%"
+        gestureZoneSizeSlider.doubleValue = config.gestureZoneSize
+        gestureZoneSizeLabel.stringValue = "\(Int(config.gestureZoneSize * 100))%"
         durationSlider.doubleValue = Double(config.osdDurationMs)
         durationLabel.stringValue = String(format: "%.1fs", Double(config.osdDurationMs) / 1000)
 
@@ -663,30 +681,32 @@ final class SettingsViewController: NSViewController {
     // MARK: - Actions
 
     @objc private func controlChanged(_ sender: NSControl) {
-        if sender === enabledSwitch.subviews.compactMap({ $0 as? NSSwitch }).first {
-            config.enabled = sender.state == .on
-        } else if sender === swapSidesSwitch.subviews.compactMap({ $0 as? NSSwitch }).first {
-            config.swapSides = sender.state == .on
-        } else if sender === pinCursorSwitch.subviews.compactMap({ $0 as? NSSwitch }).first {
-            config.pinCursor = sender.state == .on
-        } else if sender === invertDirectionSwitch.subviews.compactMap({ $0 as? NSSwitch }).first {
-            config.invertDirection = sender.state == .on
-        } else if sender === adaptiveFineSwitch.subviews.compactMap({ $0 as? NSSwitch }).first {
-            config.adaptiveFine = sender.state == .on
-        } else if sender === muteAtZeroSwitch.subviews.compactMap({ $0 as? NSSwitch }).first {
-            config.muteAtZero = sender.state == .on
-        } else if sender === topActionsEnabledSwitch.subviews.compactMap({ $0 as? NSSwitch }).first {
-            config.topActionsEnabled = sender.state == .on
+        guard let sw = sender as? NSSwitch else { return }
+        let isOn = sw.state == .on
+        if sw === enabledSwitch {
+            config.enabled = isOn
+        } else if sw === swapSidesSwitch {
+            config.swapSides = isOn
+        } else if sw === pinCursorSwitch {
+            config.pinCursor = isOn
+        } else if sw === invertDirectionSwitch {
+            config.invertDirection = isOn
+        } else if sw === adaptiveFineSwitch {
+            config.adaptiveFine = isOn
+        } else if sw === muteAtZeroSwitch {
+            config.muteAtZero = isOn
+        } else if sw === topActionsEnabledSwitch {
+            config.topActionsEnabled = isOn
             updateTopActionsEnabled()
-        } else if sender === autoStartSwitch.subviews.compactMap({ $0 as? NSSwitch }).first {
-            setAutoStartEnabled(sender.state == .on)
-        } else if sender === osdAtTopSwitch {
-            config.osdAtTop = sender.state == .on
+        } else if sw === autoStartSwitch {
+            setAutoStartEnabled(isOn)
+        } else if sw === osdAtTopSwitch {
+            config.osdAtTop = isOn
             if let desc = view.viewWithTag(999) as? NSTextField {
-                desc.stringValue = sender.state == .on ? "Top of screen" : "Bottom of screen"
+                desc.stringValue = isOn ? "Top of screen" : "Bottom of screen"
             }
-        } else if sender === hapticFeedbackSwitch.subviews.compactMap({ $0 as? NSSwitch }).first {
-            config.hapticFeedbackEnabled = sender.state == .on
+        } else if sw === hapticFeedbackSwitch {
+            config.hapticFeedbackEnabled = isOn
             HapticFeedbackManager.shared.setEnabled(config.hapticFeedbackEnabled)
         }
         updatePreview()
@@ -755,25 +775,23 @@ final class SettingsViewController: NSViewController {
     }
 
     @objc private func sliderChanged(_ sender: NSSlider) {
-        if let format = objc_getAssociatedObject(sender, "formatter") as? (Double) -> String {
-            let formatted = format(sender.doubleValue)
+        let formatted = sliderFormatters[ObjectIdentifier(sender)]?(sender.doubleValue) ?? ""
 
-            if sender === sensitivitySlider {
-                config.sensitivity = sender.doubleValue
-                sensitivityLabel.stringValue = formatted
-            } else if sender === edgeWidthSlider {
-                config.edgeWidth = sender.doubleValue
-                edgeWidthLabel.stringValue = formatted
-            } else if sender === activationSlider {
-                config.activationDistance = sender.doubleValue
-                activationLabel.stringValue = formatted
-            } else if sender === durationSlider {
-                config.osdDurationMs = Int(sender.doubleValue)
-                durationLabel.stringValue = formatted
-            } else if sender === gestureZoneSizeSlider {
-                config.gestureZoneSize = sender.doubleValue
-                gestureZoneSizeLabel.stringValue = formatted
-            }
+        if sender === sensitivitySlider {
+            config.sensitivity = sender.doubleValue
+            sensitivityLabel.stringValue = formatted
+        } else if sender === edgeWidthSlider {
+            config.edgeWidth = sender.doubleValue
+            edgeWidthLabel.stringValue = formatted
+        } else if sender === activationSlider {
+            config.activationDistance = sender.doubleValue
+            activationLabel.stringValue = formatted
+        } else if sender === durationSlider {
+            config.osdDurationMs = Int(sender.doubleValue)
+            durationLabel.stringValue = formatted
+        } else if sender === gestureZoneSizeSlider {
+            config.gestureZoneSize = sender.doubleValue
+            gestureZoneSizeLabel.stringValue = formatted
         }
         updatePreview()
     }
@@ -782,15 +800,11 @@ final class SettingsViewController: NSViewController {
         let value = sender.doubleValue
         globalBrightnessLabel.stringValue = "\(Int(value * 100))%"
         BrightnessManager.shared.setBrightness(value)
-        
-        // Update per-monitor sliders to match
-        let displayInfos = BrightnessManager.shared.getDisplayInfos()
-        for info in displayInfos {
-            if let label = view.viewWithTag(1000 + info.id.hash) as? NSTextField,
-               let slider = view.viewWithTag(2000 + info.id.hash) as? NSSlider {
-                label.stringValue = "\(Int(value * 100))%"
-                slider.doubleValue = value
-            }
+
+        // Update per-monitor sliders and labels to match.
+        for (id, label) in brightnessLabels {
+            label.stringValue = "\(Int(value * 100))%"
+            brightnessSliders[id]?.doubleValue = value
         }
         updatePreview()
     }
@@ -798,11 +812,7 @@ final class SettingsViewController: NSViewController {
     @objc private func monitorBrightnessChanged(_ sender: NSSlider) {
         guard let id = sender.identifier?.rawValue else { return }
         let value = sender.doubleValue
-        
-        if let label = view.viewWithTag(1000 + id.hash) as? NSTextField {
-            label.stringValue = "\(Int(value * 100))%"
-        }
-        
+        brightnessLabels[id]?.stringValue = "\(Int(value * 100))%"
         BrightnessManager.shared.setBrightness(value, for: id)
         updatePreview()
     }
@@ -891,12 +901,15 @@ final class TouchpadPreviewView: NSView {
 
         // Pad background
         ctx.setFillColor(NSColor.controlBackgroundColor.cgColor)
-        ctx.fill(roundRect(padRect, radius: radius))
+        ctx.addPath(roundRect(padRect, radius: radius))
+        ctx.fillPath()
         ctx.setStrokeColor(NSColor.separatorColor.cgColor)
         ctx.setLineWidth(1)
-        ctx.stroke(roundRect(padRect, radius: radius))
+        ctx.addPath(roundRect(padRect, radius: radius))
+        ctx.strokePath()
 
-        let edgeWidth = padWidth * CGFloat(config.edgeWidth)
+        let zoneScale = CGFloat(min(2.0, max(0.5, config.gestureZoneSize)))
+        let edgeWidth = padWidth * CGFloat(min(0.5, max(0.025, config.edgeWidth * Double(zoneScale))))
         let stripHeight: CGFloat = 8
         let onColor = NSColor.controlAccentColor.cgColor
         let offColor = NSColor.quaternaryLabelColor.cgColor
@@ -909,7 +922,8 @@ final class TouchpadPreviewView: NSView {
             height: stripHeight
         )
         ctx.setFillColor(config.topActionsEnabled ? onColor : offColor)
-        ctx.fill(roundRect(topRect, radius: stripHeight / 2))
+        ctx.addPath(roundRect(topRect, radius: stripHeight / 2))
+        ctx.fillPath()
 
         // Left edge
         let leftRect = CGRect(
