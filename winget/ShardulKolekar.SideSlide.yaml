@@ -1,0 +1,52 @@
+# Winget manifest for SideSlide
+# Submit to https://github.com/microsoft/winget-pkgs
+
+PackageIdentifier: ShardulKolekar.SideSlide
+PackageVersion: 1.3.2
+PackageName: SideSlide
+Publisher: Shardul Kolekar
+License: MIT
+LicenseUrl: https://github.com/ShardulOnGit/SideSlide/blob/main/LICENSE
+Copyright: Copyright (c) 2024 Shardul Kolekar
+CopyrightUrl: https://github.com/ShardulOnGit/SideSlide
+ShortDescription: Touchpad edge sliders for brightness/volume + action picker
+Description: |
+  SideSlide turns your Precision Touchpad into dedicated brightness and volume controls
+  plus a quick-action launcher. One finger slides on the left edge control brightness,
+  right edge controls volume, and top strip opens a 5-slot action picker.
+
+  Features:
+  - No admin rights, no drivers, no background services, no installer
+  - Portable ~100 KB .exe, runs on built-in .NET Framework 4.x
+  - Adaptive fine control, mute-at-zero, customizable OSD
+  - 23 built-in actions + custom key chords
+  - Global hotkey: Ctrl+Alt+S to open Settings
+Moniker: sideslide
+Tags:
+- touchpad
+- brightness
+- volume
+- gestures
+- productivity
+- portable
+Commands:
+- sideslide
+Installers:
+- Architecture: x64
+  InstallerType: portable
+  InstallerUrl: https://github.com/ShardulOnGit/SideSlide/releases/download/v1.3.2/SideSlide.exe
+  InstallerSha256: 37EE4DBD24F19689243565CBED45274F1DA325CCF70E76640E2C53CFCE0D148F
+  InstallerSwitches:
+    Silent: ""
+    SilentWithProgress: ""
+  ExpectedReturnCodes:
+  - InstallerReturnCode: 0
+    ReturnResponse: installSuccess
+  - InstallerReturnCode: 1605
+    ReturnResponse: notInstalled
+  - InstallerReturnCode: 1641
+    ReturnResponse: installSuccessRebootRequired
+  - InstallerReturnCode: 3010
+    ReturnResponse: installSuccessRebootRequired
+ManifestType: installer
+ManifestVersion: 1.6.0

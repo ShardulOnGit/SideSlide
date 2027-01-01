@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>sideslide</id>
+    <version>1.3.2</version>
+    <title>SideSlide</title>
+    <authors>Shardul Kolekar</authors>
+    <owners>Shardul Kolekar</owners>
+    <description>Touchpad edge sliders for brightness/volume + action picker</description>
+    <summary>Turns your Precision Touchpad into dedicated brightness and volume controls plus a quick-action launcher.</summary>
+    <projectUrl>https://github.com/ShardulOnGit/SideSlide</projectUrl>
+    <licenseUrl>https://github.com/ShardulOnGit/SideSlide/blob/main/LICENSE</licenseUrl>
+    <projectSourceUrl>https://github.com/ShardulOnGit/SideSlide</projectSourceUrl>
+    <tags>touchpad brightness volume gestures productivity portable</tags>
+    <copyright>Copyright © 2024 Shardul Kolekar</copyright>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <releaseNotes>
+      v1.3.2 - Per-monitor brightness, haptic feedback, gesture overlay, shortcuts integration, zone size slider
+    </releaseNotes>
+  </metadata>
+  <files>
+    <file src="..\dist\SideSlide.exe" target="tools\SideSlide.exe" />
+  </files>
+</package>

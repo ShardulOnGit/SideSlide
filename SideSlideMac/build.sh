@@ -1,20 +1,50 @@
 #!/bin/bash
 # Build script for SideSlideMac — run on macOS
+# Usage: ./build.sh [--bundle] [--sign] [--dmg] [--version VERSION]
 
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$PROJECT_DIR"
 
-echo "=== Building SideSlideMac ==="
+# Parse arguments
+CREATE_BUNDLE=false
+SIGN=false
+CREATE_DMG=false
+VERSION=""
+
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        --bundle) CREATE_BUNDLE=true ;;
+        --sign) SIGN=true ;;
+        --dmg) CREATE_DMG=true ;;
+        --version) VERSION="$2"; shift ;;
+        *) echo "Unknown option: $1"; exit 1 ;;
+    esac
+    shift
+done
+
+# Get version from git tag or Package.swift if not provided
+if [[ -z "$VERSION" ]]; then
+    if git describe --tags --exact-match 2>/dev/null; then
+        VERSION=$(git describe --tags --exact-match)
+    else
+        VERSION=$(grep -oE 'version: "[^"]+"' Package.swift | head -1 | sed 's/.*"\(.*\)".*/\1/')
+        if [[ -z "$VERSION" ]]; then VERSION="1.0.0"; fi
+    fi
+fi
+
+echo "=== Building SideSlideMac v$VERSION ==="
 
 # Clean previous builds
 swift package clean
 
 # Resolve dependencies
+echo "Resolving dependencies..."
 swift package resolve
 
 # Build release
+echo "Building release..."
 swift build -c release
 
 BINARY=".build/release/SideSlideMac"
@@ -25,10 +55,10 @@ fi
 
 echo "✅ Build succeeded: $BINARY"
 
-# Optional: create .app bundle
-if [[ "${1:-}" == "--bundle" ]]; then
+# Create .app bundle
+if [[ "$CREATE_BUNDLE" == true ]]; then
     echo "=== Creating .app bundle ==="
-    APP_NAME="SideSlideMac.app"
+    APP_NAME="SideSlide.app"
     CONTENTS="$APP_NAME/Contents"
     MACOS="$CONTENTS/MacOS"
     RESOURCES="$CONTENTS/Resources"
@@ -37,25 +67,143 @@ if [[ "${1:-}" == "--bundle" ]]; then
     mkdir -p "$MACOS" "$RESOURCES"
 
     # Copy binary
-    cp "$BINARY" "$MACOS/SideSlideMac"
-    chmod +x "$MACOS/SideSlideMac"
+    cp "$BINARY" "$MACOS/SideSlide"
+    chmod +x "$MACOS/SideSlide"
 
-    # Copy Info.plist
-    cp Sources/SideSlideMac/Resources/Info.plist "$CONTENTS/Info.plist"
+    # Create Info.plist with proper entitlements
+    cat > "$CONTENTS/Info.plist" << EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleDisplayName</key>
+    <string>SideSlide</string>
+    <key>CFBundleExecutable</key>
+    <string>SideSlide</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.shardul.sideslide</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>SideSlide</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>$VERSION</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>Copyright © 2024 Shardul Kolekar. All rights reserved.</string>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>SideSlide needs to control other applications for keyboard shortcuts</string>
+    <key>NSSystemAdministrationUsageDescription</key>
+    <string>SideSlide needs accessibility access to detect touchpad gestures globally</string>
+</dict>
+</plist>
+EOF
 
     # Compile icon
     if [[ -d Sources/SideSlideMac/Resources/AppIcon.iconset ]]; then
+        echo "Compiling app icon..."
         iconutil -c icns Sources/SideSlideMac/Resources/AppIcon.iconset -o "$RESOURCES/AppIcon.icns"
     fi
+
+    # Create entitlements file for hardened runtime
+    cat > "$PROJECT_DIR/SideSlide.entitlements" << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.automation.apple-events</key>
+    <true/>
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+    <key>com.apple.security.device.audio-input</key>
+    <false/>
+</dict>
+</plist>
+EOF
 
     echo "✅ App bundle created: $APP_NAME"
 fi
 
-# Optional: codesign (requires Apple Developer ID)
-if [[ "${2:-}" == "--sign" ]]; then
+# Code signing
+if [[ "$SIGN" == true ]]; then
+    if [[ "$CREATE_BUNDLE" != true ]]; then
+        echo "❌ --sign requires --bundle"
+        exit 1
+    fi
     echo "=== Code signing ==="
-    codesign --force --deep --sign "Developer ID Application: Your Name (TEAMID)" "$APP_NAME"
-    echo "✅ Signed"
+    if [[ -z "${DEVELOPER_ID:-}" ]]; then
+        echo "❌ DEVELOPER_ID environment variable not set"
+        echo "   Set it: export DEVELOPER_ID=\"Developer ID Application: Your Name (TEAMID)\""
+        exit 1
+    fi
+    codesign --force --deep --options runtime \
+        --entitlements "$PROJECT_DIR/SideSlide.entitlements" \
+        --sign "$DEVELOPER_ID" \
+        "$APP_NAME"
+    echo "✅ Signed with hardened runtime"
+fi
+
+# Notarization (requires Apple Developer account)
+if [[ "${NOTARIZE:-}" == "true" ]]; then
+    if [[ "$SIGN" != true ]]; then
+        echo "❌ --notarize requires --sign"
+        exit 1
+    fi
+    echo "=== Notarizing ==="
+    # Create zip for notarization
+    ditto -c -k --keepParent "$APP_NAME" "SideSlide.zip"
+    xcrun notarytool submit "SideSlide.zip" \
+        --apple-id "${APPLE_ID:-}" \
+        --password "${APPLE_PASSWORD:-}" \
+        --team-id "${TEAM_ID:-}" \
+        --wait
+    xcrun stapler staple "$APP_NAME"
+    rm "SideSlide.zip"
+    echo "✅ Notarized and stapled"
+fi
+
+# Create DMG for distribution
+if [[ "$CREATE_DMG" == true ]]; then
+    if [[ "$CREATE_BUNDLE" != true ]]; then
+        echo "❌ --dmg requires --bundle"
+        exit 1
+    fi
+    echo "=== Creating DMG ==="
+    DMG_NAME="SideSlide-${VERSION}.dmg"
+    VOLUME_NAME="SideSlide ${VERSION}"
+    
+    # Create temporary DMG
+    hdiutil create -volname "$VOLUME_NAME" \
+        -srcfolder "$APP_NAME" \
+        -ov -format UDZO \
+        "$DMG_NAME"
+    
+    echo "✅ DMG created: $DMG_NAME"
 fi
 
 echo "=== Done ==="
+echo ""
+if [[ "$CREATE_BUNDLE" == true ]]; then
+    echo "App bundle: $PROJECT_DIR/$APP_NAME"
+    echo "Run: open $PROJECT_DIR/$APP_NAME"
+fi
+if [[ "$CREATE_DMG" == true ]]; then
+    echo "DMG: $PROJECT_DIR/$DMG_NAME"
+fi

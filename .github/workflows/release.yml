@@ -1,0 +1,166 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET Framework
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build Windows
+        run: |
+          cd src
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          $src = Get-ChildItem '*.cs' | ForEach-Object { $_.FullName }
+          $args = @("/nologo", "/target:exe", "/main:SideSlide.Program", "/out:..\dist\SideSlide.exe", "/r:System.dll", "/r:System.Core.dll", "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", "/r:System.Management.dll") + $src
+          & $csc @args
+
+      - name: Run tests
+        run: |
+          cd dist
+          # Gesture tests
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          $src = Get-ChildItem '..\src\*.cs' | ForEach-Object { $_.FullName }
+          $testSrc = Get-ChildItem '..\tests\*.cs' | ForEach-Object { $_.FullName }
+          $args = @("/nologo", "/target:exe", "/out:GestureTests.exe", "/r:System.dll", "/r:System.Core.dll", "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll") + $testSrc
+          & $csc @args
+          .\GestureTests.exe
+
+      - name: Upload Windows binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: SideSlide-windows
+          path: dist/SideSlide.exe
+          retention-days: 1
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Swift
+        uses: swift-actions/setup-swift@v2
+
+      - name: Build macOS
+        run: |
+          cd SideSlideMac
+          ./build.sh --bundle
+
+      - name: Create DMG
+        run: |
+          cd SideSlideMac
+          ./build.sh --bundle --dmg
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SideSlide-macos
+          path: |
+            SideSlideMac/SideSlide.app
+            SideSlideMac/SideSlide-*.dmg
+          retention-days: 1
+
+  release:
+    needs: [build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SideSlide-windows
+          path: dist/
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: SideSlide-macos
+          path: dist/macos/
+
+      - name: Calculate SHA256
+        id: sha
+        run: |
+          echo "windows_sha=$(sha256sum dist/SideSlide.exe | cut -d' ' -f1)" >> $GITHUB_OUTPUT
+          echo "macos_sha=$(sha256sum dist/macos/SideSlide-*.dmg | cut -d' ' -f1)" >> $GITHUB_OUTPUT
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: |
+            dist/SideSlide.exe
+            dist/macos/SideSlide.app
+            dist/macos/SideSlide-*.dmg
+          body: |
+            ## SideSlide ${{ github.ref_name }}
+
+            ### Downloads
+            - **Windows**: [SideSlide.exe](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SideSlide.exe) (SHA-256: ${{ steps.sha.outputs.windows_sha }})
+            - **macOS**: [SideSlide-${{ github.ref_name }}.dmg](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SideSlide-${{ github.ref_name }}.dmg) (SHA-256: ${{ steps.sha.outputs.macos_sha }})
+
+            ### What's new
+            See [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md) for details.
+
+            ### Installation
+            **Windows:**
+            ```powershell
+            scoop install sideslide
+            # or
+            winget install ShardulKolekar.SideSlide
+            ```
+
+            **macOS:**
+            ```bash
+            # Build from source (until Homebrew formula is accepted)
+            git clone https://github.com/ShardulOnGit/SideSlide.git
+            cd SideSlide/SideSlideMac
+            ./build.sh --bundle
+            open SideSlide.app
+            ```
+
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  update-package-managers:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Update Scoop manifest
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          sed -i "s/\"version\": \".*\"/\"version\": \"$VERSION\"/" scoop/sideslide.json
+          sed -i "s|/download/v.*/SideSlide.exe|/download/v$VERSION/SideSlide.exe|" scoop/sideslide.json
+          # Hash will be updated by Scoop's checkver on next check
+
+      - name: Update Homebrew formula
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          sed -i "s/version \".*\"/version \"$VERSION\"/" Formula/sideslide.rb
+          # SHA will be updated by Homebrew's audit on next check
+
+      - name: Update Chocolatey nuspec
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          sed -i "s|<version>.*</version>|<version>$VERSION</version>|" chocolatey/sideslide.nuspec
+
+      - name: Update Winget manifest
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          sed -i "s/PackageVersion: .*/PackageVersion: $VERSION/" winget/ShardulKolekar.SideSlide.yaml
+          sed -i "s|/download/v.*/SideSlide.exe|/download/v$VERSION/SideSlide.exe|" winget/ShardulKolekar.SideSlide.yaml
+
+      - name: Commit updates
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add scoop/sideslide.json Formula/sideslide.rb chocolatey/sideslide.nuspec winget/ShardulKolekar.SideSlide.yaml
+          git commit -m "chore: update package managers to ${{ github.ref_name }}" || true
+          git push || true

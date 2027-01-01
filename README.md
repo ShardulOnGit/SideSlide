@@ -9,13 +9,96 @@
 [![Size](https://img.shields.io/badge/size-~100%20KB-lightgrey)](#why-it-is-lightweight-and-reliable)
 [![License](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
 
-SideSlide is a free, open-source Windows tray app that turns a **Precision Touchpad** into dedicated brightness and volume controls and a quick-action launcher:
+SideSlide is a free, open-source app that turns your **Precision Touchpad** into dedicated brightness and volume controls and a quick-action launcher:
 
 - **Left touchpad edge**: slide one finger up/down → **screen brightness**
 - **Right touchpad edge**: slide one finger up/down → **volume**
 - **Top strip**: swipe one finger left/right → **five-action picker**; lift your finger to run the highlighted action
 
-No admin rights, no drivers, no background services, no installer, no network access. Just one ~100 KB `SideSlide.exe`.
+No admin rights, no drivers, no background services, no installer, no network access. Just one ~100 KB `SideSlide.exe` (Windows) or native macOS app.
+
+---
+
+## 📥 Installation
+
+### Windows
+
+**Option 1: Direct download (simplest)**
+1. Download [`SideSlide.exe`](https://github.com/ShardulOnGit/SideSlide/releases/latest) from the latest release
+2. Double-click — runs immediately in system tray
+
+**Option 2: Package managers**
+```powershell
+# Scoop (recommended)
+scoop install sideslide
+
+# Winget
+winget install ShardulKolekar.SideSlide
+
+# Chocolatey (community)
+choco install sideslide
+```
+
+**Option 3: Auto-install script**
+```powershell
+# Interactive install with prompts
+irm https://raw.githubusercontent.com/ShardulOnGit/SideSlide/main/install-windows.ps1 | iex
+
+# Silent install with auto-start
+irm https://raw.githubusercontent.com/ShardulOnGit/SideSlide/main/install-windows.ps1 | iex -AutoStart
+```
+
+**Option 4: Portable (manual)**
+1. Create a folder (e.g., `C:\Tools\SideSlide`)
+2. Download `SideSlide.exe` there
+3. Run it — creates `settings.ini` in the same folder
+
+---
+
+### macOS
+
+**Option 1: Homebrew (coming soon)**
+```bash
+# Not yet in Homebrew core — build from source for now
+```
+
+**Option 2: Build from source**
+```bash
+git clone https://github.com/ShardulOnGit/SideSlide.git
+cd SideSlide/SideSlideMac
+
+# Build and run
+swift build -c release
+swift run SideSlideMac
+
+# Or create .app bundle
+./build.sh --bundle
+open SideSlide.app
+```
+
+**Option 3: Download .app (coming soon)**
+- Future releases will include a notarized `.dmg` installer
+
+> ⚠️ **First run on macOS**: Grant Accessibility permission when prompted:
+> System Settings → Privacy & Security → Accessibility → enable SideSlide
+
+---
+
+### First run (both platforms)
+
+| Platform | Action |
+|----------|--------|
+| **Windows** | App starts in system tray. Right-click tray icon → **Settings...** |
+| **macOS** | App appears in menu bar (touchpad icon). Click → **Settings…** |
+
+**Default gestures:**
+- **Left edge** (vertical): Brightness
+- **Right edge** (vertical): Volume
+- **Top strip** (horizontal): Action picker (5 slots)
+
+**Global hotkey to open Settings:**
+- Windows: `Ctrl+Alt+S`
+- macOS: `⌘⌥S`
 
 ![SideSlide five-slot touchpad action picker HUD showing Mute mic, Screenshot, Copy, Paste, Select all](assets/picker-hud.png)
 
