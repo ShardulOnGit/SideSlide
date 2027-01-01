@@ -1,12 +1,12 @@
 {
-  "version": "1.3.2",
+  "version": "1.3.3",
   "description": "Touchpad edge sliders for brightness/volume + action picker",
   "homepage": "https://github.com/ShardulOnGit/SideSlide",
   "license": "MIT",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/ShardulOnGit/SideSlide/releases/download/v1.3.2/SideSlide.exe",
-      "hash": "59b264166e5ecae3793f77086fd4bb16b7188d68f9c3f8629b836879262a0da0"
+      "url": "https://github.com/ShardulOnGit/SideSlide/releases/download/v1.3.3/SideSlide.exe",
+      "hash": "2f39137380d517b0817da32d235100ebf7fdd85dc4edcbc515cded2f910f77b7"
     }
   },
   "bin": "SideSlide.exe",
@@ -26,7 +26,7 @@
   "autoupdate": {
     "architecture": {
       "64bit": {
-        "url": "https://github.com/ShardulOnGit/SideSlide/releases/download/v$version/SideSlide.exe"
+        "url": "https://github.com/ShardulOnGit/SideSlide/releases/download/v1.3.3/SideSlide.exe"
       }
     }
   }
