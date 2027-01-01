@@ -6,7 +6,7 @@
   "architecture": {
     "64bit": {
       "url": "https://github.com/ShardulOnGit/SideSlide/releases/download/v1.3.3/SideSlide.exe",
-      "hash": "2f39137380d517b0817da32d235100ebf7fdd85dc4edcbc515cded2f910f77b7"
+      "hash": "e43b9d67c17fce47a4213aaa2e0050af9919a375d219a63a6a0f7aa68b45fa58"
     }
   },
   "bin": "SideSlide.exe",
