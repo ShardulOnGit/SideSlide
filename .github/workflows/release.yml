@@ -14,27 +14,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup .NET Framework
-        uses: microsoft/setup-msbuild@v2
-
-      - name: Build Windows
+      - name: Build SideSlide.exe and run unit tests
+        shell: powershell
         run: |
-          cd src
-          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          $src = Get-ChildItem '*.cs' | ForEach-Object { $_.FullName }
-          $args = @("/nologo", "/target:exe", "/main:SideSlide.Program", "/out:..\dist\SideSlide.exe", "/r:System.dll", "/r:System.Core.dll", "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", "/r:System.Management.dll") + $src
-          & $csc @args
-
-      - name: Run tests
-        run: |
-          cd dist
-          # Gesture tests
-          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          $src = Get-ChildItem '..\src\*.cs' | ForEach-Object { $_.FullName }
-          $testSrc = Get-ChildItem '..\tests\*.cs' | ForEach-Object { $_.FullName }
-          $args = @("/nologo", "/target:exe", "/out:GestureTests.exe", "/r:System.dll", "/r:System.Core.dll", "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll") + $testSrc
-          & $csc @args
-          .\GestureTests.exe
+          powershell -ExecutionPolicy Bypass -File .\build.ps1
 
       - name: Upload Windows binary
         uses: actions/upload-artifact@v4
@@ -48,15 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Swift
-        uses: swift-actions/setup-swift@v2
-
-      - name: Build macOS
-        run: |
-          cd SideSlideMac
-          ./build.sh --bundle
-
-      - name: Create DMG
+      - name: Build macOS app bundle and DMG
         run: |
           cd SideSlideMac
           ./build.sh --bundle --dmg
@@ -84,46 +59,41 @@ jobs:
           name: SideSlide-macos
           path: dist/macos/
 
+      - name: Determine version
+        id: ver
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
       - name: Calculate SHA256
         id: sha
         run: |
-          echo "windows_sha=$(sha256sum dist/SideSlide.exe | cut -d' ' -f1)" >> $GITHUB_OUTPUT
-          echo "macos_sha=$(sha256sum dist/macos/SideSlide-*.dmg | cut -d' ' -f1)" >> $GITHUB_OUTPUT
+          echo "windows_sha=$(sha256sum dist/SideSlide.exe | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "macos_sha=$(sha256sum dist/macos/SideSlide-*.dmg | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Create Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/SideSlide.exe
-            dist/macos/SideSlide.app
             dist/macos/SideSlide-*.dmg
           body: |
             ## SideSlide ${{ github.ref_name }}
 
             ### Downloads
-            - **Windows**: [SideSlide.exe](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SideSlide.exe) (SHA-256: ${{ steps.sha.outputs.windows_sha }})
-            - **macOS**: [SideSlide-${{ github.ref_name }}.dmg](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SideSlide-${{ github.ref_name }}.dmg) (SHA-256: ${{ steps.sha.outputs.macos_sha }})
-
-            ### What's new
-            See [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md) for details.
+            - **Windows**: [SideSlide.exe](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SideSlide.exe) — SHA-256: `${{ steps.sha.outputs.windows_sha }}`
+            - **macOS**: [SideSlide-${{ steps.ver.outputs.version }}.dmg](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SideSlide-${{ steps.ver.outputs.version }}.dmg) — SHA-256: `${{ steps.sha.outputs.macos_sha }}`
 
             ### Installation
-            **Windows:**
+            **Windows**
             ```powershell
-            scoop install sideslide
-            # or
-            winget install ShardulKolekar.SideSlide
+            # Direct: download and run SideSlide.exe
+            # Scoop (from this repo's manifest):
+            scoop install https://raw.githubusercontent.com/${{ github.repository }}/main/scoop/sideslide.json
             ```
 
-            **macOS:**
-            ```bash
-            # Build from source (until Homebrew formula is accepted)
-            git clone https://github.com/ShardulOnGit/SideSlide.git
-            cd SideSlide/SideSlideMac
-            ./build.sh --bundle
-            open SideSlide.app
-            ```
+            **macOS**
+            Open `SideSlide-${{ steps.ver.outputs.version }}.dmg`, drag `SideSlide.app` into Applications, then grant Accessibility permission on first launch.
 
+            Package manifests (Scoop, Winget, Chocolatey) are updated automatically after this release.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -132,35 +102,37 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Download released Windows binary and hash it
+        run: |
+          curl -fsSL -o SideSlide.exe "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/SideSlide.exe"
+          SHA256="$(sha256sum SideSlide.exe | cut -d' ' -f1)"
+          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          echo "SHA256=$SHA256" >> "$GITHUB_ENV"
+          rm SideSlide.exe
 
       - name: Update Scoop manifest
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
           sed -i "s/\"version\": \".*\"/\"version\": \"$VERSION\"/" scoop/sideslide.json
-          sed -i "s|/download/v.*/SideSlide.exe|/download/v$VERSION/SideSlide.exe|" scoop/sideslide.json
-          # Hash will be updated by Scoop's checkver on next check
-
-      - name: Update Homebrew formula
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          sed -i "s/version \".*\"/version \"$VERSION\"/" Formula/sideslide.rb
-          # SHA will be updated by Homebrew's audit on next check
-
-      - name: Update Chocolatey nuspec
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          sed -i "s|<version>.*</version>|<version>$VERSION</version>|" chocolatey/sideslide.nuspec
+          sed -i "s|/download/v[^/]*/SideSlide.exe|/download/v$VERSION/SideSlide.exe|" scoop/sideslide.json
+          sed -i "s/\"hash\": \"[0-9a-f]*\"/\"hash\": \"$SHA256\"/" scoop/sideslide.json
 
       - name: Update Winget manifest
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          sed -i "s/PackageVersion: .*/PackageVersion: $VERSION/" winget/ShardulKolekar.SideSlide.yaml
-          sed -i "s|/download/v.*/SideSlide.exe|/download/v$VERSION/SideSlide.exe|" winget/ShardulKolekar.SideSlide.yaml
+          sed -i "s/^PackageVersion: .*/PackageVersion: $VERSION/" winget/ShardulKolekar.SideSlide.yaml
+          sed -i "s|/download/v[^/]*/SideSlide.exe|/download/v$VERSION/SideSlide.exe|" winget/ShardulKolekar.SideSlide.yaml
+          sed -i "s/^InstallerSha256: .*/InstallerSha256: ${SHA256^^}/" winget/ShardulKolekar.SideSlide.yaml
 
-      - name: Commit updates
+      - name: Update Chocolatey nuspec
+        run: |
+          sed -i "s|<version>.*</version>|<version>$VERSION</version>|" chocolatey/sideslide.nuspec
+
+      - name: Commit manifest updates
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add scoop/sideslide.json Formula/sideslide.rb chocolatey/sideslide.nuspec winget/ShardulKolekar.SideSlide.yaml
-          git commit -m "chore: update package managers to ${{ github.ref_name }}" || true
+          git add scoop/sideslide.json winget/ShardulKolekar.SideSlide.yaml chocolatey/sideslide.nuspec
+          git commit -m "chore: update package manifests to ${{ github.ref_name }}" || true
           git push || true

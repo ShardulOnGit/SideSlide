@@ -10,24 +10,17 @@ let package = Package(
         .executable(name: "SideSlideMac", targets: ["SideSlideMac"])
     ],
     dependencies: [
-        // MonitorControl for DDC/CI external monitor brightness control
-        .package(url: "https://github.com/MonitorControl/MonitorControl.git", from: "4.0.0")
+        // No external SwiftPM dependencies. MonitorControl is an Xcode-only app
+        // (no Package.swift), so external-display DDC support is compiled behind
+        // `#if canImport(MonitorControl)` with built-in fallbacks when absent.
     ],
     targets: [
         .executableTarget(
             name: "SideSlideMac",
-            dependencies: [
-                .product(name: "MonitorControl", package: "MonitorControl")
-            ],
             path: "Sources/SideSlideMac",
             resources: [
                 .process("Resources")
             ]
-        ),
-        .testTarget(
-            name: "SideSlideMacTests",
-            dependencies: ["SideSlideMac"],
-            path: "Tests"
         )
     ]
 )

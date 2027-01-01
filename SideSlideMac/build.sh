@@ -24,15 +24,16 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 
-# Get version from git tag or Package.swift if not provided
+# Get version from argument, exact git tag, or a default (never fail under set -e)
 if [[ -z "$VERSION" ]]; then
-    if git describe --tags --exact-match 2>/dev/null; then
-        VERSION=$(git describe --tags --exact-match)
+    TAG="$(git describe --tags --exact-match 2>/dev/null || true)"
+    if [[ -n "$TAG" ]]; then
+        VERSION="${TAG#v}"
     else
-        VERSION=$(grep -oE 'version: "[^"]+"' Package.swift | head -1 | sed 's/.*"\(.*\)".*/\1/')
-        if [[ -z "$VERSION" ]]; then VERSION="1.0.0"; fi
+        VERSION="1.0.0"
     fi
 fi
+VERSION="${VERSION#v}"
 
 echo "=== Building SideSlideMac v$VERSION ==="
 
@@ -189,12 +190,18 @@ if [[ "$CREATE_DMG" == true ]]; then
     DMG_NAME="SideSlide-${VERSION}.dmg"
     VOLUME_NAME="SideSlide ${VERSION}"
     
-    # Create temporary DMG
+    # Stage app + Applications alias so users can drag SideSlide.app into /Applications
+    STAGING="$(mktemp -d)"
+    cp -R "$APP_NAME" "$STAGING/"
+    ln -s /Applications "$STAGING/Applications"
+
+    # Create DMG
     hdiutil create -volname "$VOLUME_NAME" \
-        -srcfolder "$APP_NAME" \
+        -srcfolder "$STAGING" \
         -ov -format UDZO \
         "$DMG_NAME"
-    
+    rm -rf "$STAGING"
+
     echo "✅ DMG created: $DMG_NAME"
 fi
 

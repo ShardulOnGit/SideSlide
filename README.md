@@ -27,16 +27,9 @@ No admin rights, no drivers, no background services, no installer, no network ac
 1. Download [`SideSlide.exe`](https://github.com/ShardulOnGit/SideSlide/releases/latest) from the latest release
 2. Double-click — runs immediately in system tray
 
-**Option 2: Package managers**
+**Option 2: Scoop (install directly from this repo's manifest)**
 ```powershell
-# Scoop (recommended)
-scoop install sideslide
-
-# Winget
-winget install ShardulKolekar.SideSlide
-
-# Chocolatey (community)
-choco install sideslide
+scoop install https://raw.githubusercontent.com/ShardulOnGit/SideSlide/main/scoop/sideslide.json
 ```
 
 **Option 3: Auto-install script**
@@ -44,25 +37,22 @@ choco install sideslide
 # Interactive install with prompts
 irm https://raw.githubusercontent.com/ShardulOnGit/SideSlide/main/install-windows.ps1 | iex
 
-# Silent install with auto-start
-irm https://raw.githubusercontent.com/ShardulOnGit/SideSlide/main/install-windows.ps1 | iex -AutoStart
+# Silent install with auto-start and Start Menu shortcut
+iex "& { $(irm https://raw.githubusercontent.com/ShardulOnGit/SideSlide/main/install-windows.ps1) } -AutoStart -CreateShortcut -NoPrompt"
 ```
 
 **Option 4: Portable (manual)**
 1. Create a folder (e.g., `C:\Tools\SideSlide`)
-2. Download `SideSlide.exe` there
-3. Run it — creates `settings.ini` in the same folder
+2. Download `SideSlide.exe` there and double-click it
+3. Settings are stored in `%LOCALAPPDATA%\SideSlide\settings.ini`
+
+> ℹ️ Winget and Chocolatey manifests are included in [`winget/`](winget/) and [`chocolatey/`](chocolatey/), but they are **not yet published** to those repositories — `winget install` / `choco install` will not work until they are accepted. Use one of the options above for now.
 
 ---
 
 ### macOS
 
-**Option 1: Homebrew (coming soon)**
-```bash
-# Not yet in Homebrew core — build from source for now
-```
-
-**Option 2: Build from source**
+**Option 1: Build from source**
 ```bash
 git clone https://github.com/ShardulOnGit/SideSlide.git
 cd SideSlide/SideSlideMac
@@ -71,13 +61,14 @@ cd SideSlide/SideSlideMac
 swift build -c release
 swift run SideSlideMac
 
-# Or create .app bundle
-./build.sh --bundle
+# Or create .app bundle (add --dmg for a drag-to-Applications disk image)
+./build.sh --bundle --dmg
 open SideSlide.app
 ```
 
-**Option 3: Download .app (coming soon)**
-- Future releases will include a notarized `.dmg` installer
+**Option 2: Download `.dmg` (coming soon)**
+- Future tagged releases are built by the release workflow, which produces `SideSlide.app` and `SideSlide-<version>.dmg`
+- Existing releases (`v1.3.2` and earlier) predate the macOS build pipeline, so build from source above for now
 
 > ⚠️ **First run on macOS**: Grant Accessibility permission when prompted:
 > System Settings → Privacy & Security → Accessibility → enable SideSlide
@@ -355,8 +346,8 @@ A native Swift/AppKit port lives in [`SideSlideMac/`](SideSlideMac/). It mirrors
 cd SideSlideMac
 swift build -c release
 swift run SideSlideMac
-# Or create .app bundle:
-./build.sh --bundle
+# Or create .app bundle (add --dmg for a drag-to-Applications disk image):
+./build.sh --bundle --dmg
 ```
 
 ### Requirements
@@ -367,7 +358,7 @@ swift run SideSlideMac
 
 ### Known macOS limitations
 
-- Brightness control requires a helper (MonitorControl/IOKit) — stubbed for now
+- Built-in display brightness uses IOKit; external display DDC/CI brightness needs a DDC helper (optional MonitorControl integration) and is unavailable on some monitors/cables
 - Microphone mute uses AppleScript shortcut; no direct system API
 - Global event tap needs Accessibility grant
 

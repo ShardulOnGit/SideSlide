@@ -1,19 +1,25 @@
-# Winget manifest for SideSlide
-# Submit to https://github.com/microsoft/winget-pkgs
+# Winget single-file (singleton) manifest for SideSlide.
+# NOT yet published to https://github.com/microsoft/winget-pkgs — the README does
+# not advertise `winget install` until it has been accepted there.
+# Once accepted: winget install ShardulKolekar.SideSlide
 
 PackageIdentifier: ShardulKolekar.SideSlide
 PackageVersion: 1.3.2
-PackageName: SideSlide
+PackageLocale: en-US
 Publisher: Shardul Kolekar
+PublisherUrl: https://github.com/ShardulOnGit/SideSlide
+Author: Shardul Kolekar
+PackageName: SideSlide
+PackageUrl: https://github.com/ShardulOnGit/SideSlide
 License: MIT
 LicenseUrl: https://github.com/ShardulOnGit/SideSlide/blob/main/LICENSE
 Copyright: Copyright (c) 2024 Shardul Kolekar
-CopyrightUrl: https://github.com/ShardulOnGit/SideSlide
+CopyrightUrl: https://github.com/ShardulOnGit/SideSlide/blob/main/LICENSE
 ShortDescription: Touchpad edge sliders for brightness/volume + action picker
 Description: |
   SideSlide turns your Precision Touchpad into dedicated brightness and volume controls
-  plus a quick-action launcher. One finger slides on the left edge control brightness,
-  right edge controls volume, and top strip opens a 5-slot action picker.
+  plus a quick-action launcher. One finger slides on the left edge to control brightness,
+  the right edge controls volume, and the top strip opens a 5-slot action picker.
 
   Features:
   - No admin rights, no drivers, no background services, no installer
@@ -35,18 +41,6 @@ Installers:
 - Architecture: x64
   InstallerType: portable
   InstallerUrl: https://github.com/ShardulOnGit/SideSlide/releases/download/v1.3.2/SideSlide.exe
-  InstallerSha256: 37EE4DBD24F19689243565CBED45274F1DA325CCF70E76640E2C53CFCE0D148F
-  InstallerSwitches:
-    Silent: ""
-    SilentWithProgress: ""
-  ExpectedReturnCodes:
-  - InstallerReturnCode: 0
-    ReturnResponse: installSuccess
-  - InstallerReturnCode: 1605
-    ReturnResponse: notInstalled
-  - InstallerReturnCode: 1641
-    ReturnResponse: installSuccessRebootRequired
-  - InstallerReturnCode: 3010
-    ReturnResponse: installSuccessRebootRequired
-ManifestType: installer
+  InstallerSha256: 59B264166E5ECAE3793F77086FD4BB16B7188D68F9C3F8629B836879262A0DA0
+ManifestType: singleton
 ManifestVersion: 1.6.0

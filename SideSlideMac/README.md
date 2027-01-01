@@ -125,13 +125,13 @@ Sources/SideSlideMac/
 | System tray | Menu bar (NSStatusItem) |
 | `settings.ini` | `settings.json` (Application Support) |
 | Win32 `SendInput` | CGEvent + AppleScript/`osascript` |
-| Brightness via WMI | Requires external tool (MonitorControl) or DDC |
+| Brightness via WMI | IOKit (built-in display) + optional DDC/CI for external displays |
 | Auto-start via `HKCU\Run` | Login Items (ServiceManagement) |
 | DPI scaling (150%+) | Native @2x/@3x (no manual scaling) |
 
 ## Known Limitations
 
-- **Brightness control**: macOS doesn't expose a public API for display brightness. The stub uses a placeholder; integrate [MonitorControl](https://github.com/MonitorControl/MonitorControl) or IOKit for real support.
+- **Brightness control**: Built-in displays use IOKit. External-display DDC/CI brightness needs a DDC helper and is compiled behind `#if canImport(MonitorControl)`; when the helper is not linked, external displays show as unsupported instead of failing the build. MonitorControl is an Xcode project without a SwiftPM manifest, so it is not a package dependency.
 - **Microphone mute**: No direct API; uses AppleScript shortcut (⌘⇧M in some apps).
 - **Global event tap**: Requires Accessibility permission; fails silently if denied.
 - **Notarization**: Required for distribution outside Mac App Store.
