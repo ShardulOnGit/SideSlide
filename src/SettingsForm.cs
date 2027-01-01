@@ -24,6 +24,7 @@ namespace SideSlide
         private const float DefaultSensitivity = 1.0f;
         private const float DefaultEdgeWidth = 0.10f;
         private const float DefaultActivationDistance = 0.02f;
+        private const float DefaultGestureZoneSize = 1.0f;
         private const int DefaultOsdDurationMs = 1300;
 
         private readonly float _scale;
@@ -46,12 +47,14 @@ namespace SideSlide
         private TrackBar _tbSensitivity;
         private TrackBar _tbEdgeWidth;
         private TrackBar _tbActivation;
+        private TrackBar _tbGestureZoneSize;
         private TrackBar _tbDuration;
         private ComboBox _cmbPosition;
 
         private Label _lblSensitivity;
         private Label _lblEdgeWidth;
         private Label _lblActivation;
+        private Label _lblGestureZoneSize;
         private Label _lblDuration;
 
         private Button _btnOk;
@@ -211,6 +214,7 @@ namespace SideSlide
             _tbSensitivity.Value = (int)Math.Round(DefaultSensitivity * 100.0);
             _tbEdgeWidth.Value = (int)Math.Round(DefaultEdgeWidth * 100.0);
             _tbActivation.Value = (int)Math.Round(DefaultActivationDistance * 100.0);
+            _tbGestureZoneSize.Value = (int)Math.Round(DefaultGestureZoneSize * 100.0);
             _tbDuration.Value = DefaultOsdDurationMs;
             _cmbPosition.SelectedIndex = 0;
             _chkTopActions.Checked = true;
@@ -385,7 +389,7 @@ namespace SideSlide
 
         private int BuildResponseAndOsd(int y, AppConfig config)
         {
-            CardPanel card = MakeCard("Touch response and on-screen display", y, 134);
+            CardPanel card = MakeCard("Touch response and on-screen display", y, 158);
 
             int sensitivityValue = (int)Math.Round(config.Sensitivity * 100.0);
             _tbSensitivity = MakeTrackBar(20, 300, 5, 25, sensitivityValue);
@@ -416,6 +420,16 @@ namespace SideSlide
                 _lblActivation.Text = _tbActivation.Value + "%";
             };
             AddRow(card, "Start distance", S(74), _tbActivation, _lblActivation);
+
+            int zoneSizeValue = (int)Math.Round(config.GestureZoneSize * 100.0);
+            _tbGestureZoneSize = MakeTrackBar(50, 200, 5, 10, zoneSizeValue);
+            _lblGestureZoneSize = MakeValueLabel();
+            _lblGestureZoneSize.Text = zoneSizeValue + "%";
+            _tbGestureZoneSize.ValueChanged += delegate
+            {
+                _lblGestureZoneSize.Text = _tbGestureZoneSize.Value + "%";
+            };
+            AddRow(card, "Gesture zone size", S(98), _tbGestureZoneSize, _lblGestureZoneSize);
 
             Label lblPosition = new Label();
             lblPosition.Text = "Position";
@@ -479,7 +493,7 @@ namespace SideSlide
             };
             AddRow(card, "Visible for", S(130), _tbDuration, _lblDuration);
 
-            return y + S(134) + S(6);
+            return y + S(158) + S(6);
         }
 
         private int BuildFooter(int y)

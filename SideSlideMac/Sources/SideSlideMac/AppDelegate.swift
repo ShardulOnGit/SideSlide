@@ -11,6 +11,7 @@ struct AppConfig: Codable {
     var sensitivity: Double = 1.0
     var edgeWidth: Double = 0.10      // matches Windows v1.3.2 default
     var activationDistance: Double = 0.02
+    var gestureZoneSize: Double = 1.0      // 0.5 to 2.0, scales both edge width and activation distance
     var adaptiveFine: Bool = true
     var muteAtZero: Bool = true
     var osdAtTop: Bool = false

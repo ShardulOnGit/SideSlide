@@ -16,6 +16,7 @@ namespace SideSlide
         public double Sensitivity = 1.0;
         public double EdgeWidth = 0.10;
         public double ActivationDistance = 0.02;
+        public double GestureZoneSize = 1.0;  // 0.5 to 2.0, scales both edge width and activation distance
         public bool AdaptiveFine = true;
         public bool MuteAtZero = true;
         public bool OsdAtTop = false;
@@ -58,6 +59,7 @@ namespace SideSlide
                             case "sensitivity": c.Sensitivity = Clamp(ParseDouble(val, c.Sensitivity), 0.2, 3.0); break;
                             case "edge_width": c.EdgeWidth = Clamp(ParseDouble(val, c.EdgeWidth), 0.05, 0.25); break;
                             case "activation_distance": c.ActivationDistance = Clamp(ParseDouble(val, c.ActivationDistance), 0.01, 0.08); break;
+                            case "gesture_zone_size": c.GestureZoneSize = Clamp(ParseDouble(val, c.GestureZoneSize), 0.5, 2.0); break;
                             case "adaptive_fine": c.AdaptiveFine = ParseBool(val, c.AdaptiveFine); break;
                             case "mute_at_zero": c.MuteAtZero = ParseBool(val, c.MuteAtZero); break;
                             case "osd_position": c.OsdAtTop = ParseOsdPosition(val, c.OsdAtTop); break;
@@ -107,6 +109,7 @@ namespace SideSlide
                 sb.AppendLine("sensitivity=" + Sensitivity.ToString("0.###", CultureInfo.InvariantCulture));
                 sb.AppendLine("edge_width=" + EdgeWidth.ToString("0.###", CultureInfo.InvariantCulture));
                 sb.AppendLine("activation_distance=" + ActivationDistance.ToString("0.###", CultureInfo.InvariantCulture));
+                sb.AppendLine("gesture_zone_size=" + GestureZoneSize.ToString("0.###", CultureInfo.InvariantCulture));
                 sb.AppendLine("adaptive_fine=" + BoolText(AdaptiveFine));
                 sb.AppendLine("mute_at_zero=" + BoolText(MuteAtZero));
                 sb.AppendLine("osd_position=" + (OsdAtTop ? "top" : "bottom"));
@@ -138,6 +141,7 @@ namespace SideSlide
             Sensitivity = other.Sensitivity;
             EdgeWidth = other.EdgeWidth;
             ActivationDistance = other.ActivationDistance;
+            GestureZoneSize = other.GestureZoneSize;
             AdaptiveFine = other.AdaptiveFine;
             MuteAtZero = other.MuteAtZero;
             OsdAtTop = other.OsdAtTop;

@@ -30,6 +30,8 @@ final class SettingsViewController: NSViewController {
     private var edgeWidthLabel: NSTextField!
     private var activationSlider: NSSlider!
     private var activationLabel: NSTextField!
+    private var gestureZoneSizeSlider: NSSlider!
+    private var gestureZoneSizeLabel: NSTextField!
     private var durationSlider: NSSlider!
     private var durationLabel: NSTextField!
 
@@ -348,6 +350,18 @@ final class SettingsViewController: NSViewController {
             action: #selector(sliderChanged(_:))
         )
         content.addArrangedSubview(actRow)
+
+        // Gesture zone size
+        let zoneSizeRow = makeSliderRow(
+            title: "Gesture zone size",
+            min: 0.5, max: 2.0, step: 0.05,
+            value: config.gestureZoneSize,
+            format: { "\(Int($0 * 100))%" },
+            slider: &gestureZoneSizeSlider,
+            label: &gestureZoneSizeLabel,
+            action: #selector(sliderChanged(_:))
+        )
+        content.addArrangedSubview(zoneSizeRow)
 
         // OSD Position
         let posRow = NSStackView()
@@ -757,6 +771,9 @@ final class SettingsViewController: NSViewController {
             } else if sender === durationSlider {
                 config.osdDurationMs = Int(sender.doubleValue)
                 durationLabel.stringValue = formatted
+            } else if sender === gestureZoneSizeSlider {
+                config.gestureZoneSize = sender.doubleValue
+                gestureZoneSizeLabel.stringValue = formatted
             }
         }
         updatePreview()
