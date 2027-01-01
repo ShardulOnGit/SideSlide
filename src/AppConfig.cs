@@ -155,6 +155,18 @@ namespace SideSlide
             ShowGestureOverlay = other.ShowGestureOverlay;
         }
 
+        /// <summary>Edge width used by the gesture engine and overlay, scaled by GestureZoneSize.</summary>
+        public double EffectiveEdgeWidth
+        {
+            get { return Clamp(EdgeWidth * GestureZoneSize, 0.025, 0.5); }
+        }
+
+        /// <summary>Start distance used by the gesture engine, scaled by GestureZoneSize.</summary>
+        public double EffectiveActivationDistance
+        {
+            get { return Clamp(ActivationDistance * GestureZoneSize, 0.005, 0.16); }
+        }
+
         /// <summary>Action key configured for a picker slot (0..4), or "none".</summary>
         public string TopActionAt(int index)
         {

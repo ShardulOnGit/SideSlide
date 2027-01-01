@@ -47,53 +47,76 @@ jobs:
 
   release:
     needs: [build-windows, build-macos]
+    # Publish as long as the Windows build passed; macOS is included when its build succeeds.
+    if: always() && needs.build-windows.result == 'success'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - uses: actions/download-artifact@v4
         with:
           name: SideSlide-windows
           path: dist/
 
-      - uses: actions/download-artifact@v4
+      - name: Download macOS artifacts (if built)
+        if: needs.build-macos.result == 'success'
+        uses: actions/download-artifact@v4
         with:
           name: SideSlide-macos
           path: dist/macos/
 
-      - name: Determine version
-        id: ver
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-
-      - name: Calculate SHA256
-        id: sha
+      - name: Prepare release assets and notes
+        id: prep
         run: |
-          echo "windows_sha=$(sha256sum dist/SideSlide.exe | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          echo "macos_sha=$(sha256sum dist/macos/SideSlide-*.dmg | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > tag-notes.md || true
+          mkdir -p release-assets
+          cp dist/SideSlide.exe release-assets/SideSlide.exe
+          WIN_SHA="$(sha256sum release-assets/SideSlide.exe | cut -d' ' -f1)"
+          {
+            echo "## SideSlide ${GITHUB_REF_NAME}"
+            echo ""
+            if [ -s tag-notes.md ]; then
+              cat tag-notes.md
+              echo ""
+            fi
+            echo "### Downloads"
+            echo "- **Windows**: [SideSlide.exe](https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/SideSlide.exe) - SHA-256: \`${WIN_SHA}\`"
+            if ls dist/macos/SideSlide-*.dmg >/dev/null 2>&1; then
+              cp dist/macos/SideSlide-*.dmg release-assets/
+              DMG="$(basename "$(ls dist/macos/SideSlide-*.dmg | head -1)")"
+              MAC_SHA="$(sha256sum "release-assets/${DMG}" | cut -d' ' -f1)"
+              echo "- **macOS**: [${DMG}](https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${DMG}) - SHA-256: \`${MAC_SHA}\`"
+              echo "macos_ok=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "macos_ok=false" >> "$GITHUB_OUTPUT"
+            fi
+            echo ""
+            echo "### Installation"
+            echo "**Windows**"
+            echo '```powershell'
+            echo "# Direct: download and run SideSlide.exe"
+            echo "# Scoop (from this repo's manifest):"
+            echo "scoop install https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/scoop/sideslide.json"
+            echo '```'
+            echo ""
+            echo "**macOS**"
+            if ls dist/macos/SideSlide-*.dmg >/dev/null 2>&1; then
+              echo "Open the disk image, drag SideSlide.app into Applications, then grant Accessibility permission on first launch."
+            else
+              echo "The macOS build did not run for this release. Build from source: \`cd SideSlideMac && ./build.sh --bundle --dmg\`"
+            fi
+            echo ""
+            echo "Package manifests (Scoop, Winget, Chocolatey) are updated automatically after this release."
+          } > release-notes.md
+          cat release-notes.md
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            dist/SideSlide.exe
-            dist/macos/SideSlide-*.dmg
-          body: |
-            ## SideSlide ${{ github.ref_name }}
-
-            ### Downloads
-            - **Windows**: [SideSlide.exe](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SideSlide.exe) — SHA-256: `${{ steps.sha.outputs.windows_sha }}`
-            - **macOS**: [SideSlide-${{ steps.ver.outputs.version }}.dmg](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SideSlide-${{ steps.ver.outputs.version }}.dmg) — SHA-256: `${{ steps.sha.outputs.macos_sha }}`
-
-            ### Installation
-            **Windows**
-            ```powershell
-            # Direct: download and run SideSlide.exe
-            # Scoop (from this repo's manifest):
-            scoop install https://raw.githubusercontent.com/${{ github.repository }}/main/scoop/sideslide.json
-            ```
-
-            **macOS**
-            Open `SideSlide-${{ steps.ver.outputs.version }}.dmg`, drag `SideSlide.app` into Applications, then grant Accessibility permission on first launch.
-
-            Package manifests (Scoop, Winget, Chocolatey) are updated automatically after this release.
+          files: release-assets/*
+          body_path: release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

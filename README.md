@@ -2,7 +2,7 @@
 
 **Touchpad edge sliders for brightness and volume, plus a 5-slot quick-action picker — one tiny, portable app for Windows 10/11 and macOS 13+.**
 
-[![Version](https://img.shields.io/badge/version-1.3.2-2ea44f)](#top-strip-action-picker)
+[![Version](https://img.shields.io/badge/version-1.3.3-2ea44f)](#top-strip-action-picker)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20macOS%2013%2B-0078D6)](#requirements)
 [![Windows](https://img.shields.io/badge/Windows-.NET%20Framework%204.x-512BD4)](#windows)
 [![macOS](https://img.shields.io/badge/macOS-Swift%2FAppKit-FF9F0A)](#macos)

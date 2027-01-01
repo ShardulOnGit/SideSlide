@@ -756,7 +756,6 @@ final class SettingsViewController: NSViewController {
 
     @objc private func sliderChanged(_ sender: NSSlider) {
         if let format = objc_getAssociatedObject(sender, "formatter") as? (Double) -> String {
-            sender.doubleValue = round(sender.doubleValue / sender.doubleValue) * sender.doubleValue // placeholder
             let formatted = format(sender.doubleValue)
 
             if sender === sensitivitySlider {

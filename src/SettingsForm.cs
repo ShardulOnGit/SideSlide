@@ -96,7 +96,7 @@ namespace SideSlide
             _titleFont = new Font("Segoe UI", 13f, FontStyle.Bold);
             _subtitleFont = new Font("Segoe UI", 8.5f);
 
-            int y = S(14);
+            int y = S(10);
 
             // ---- Header ----
             y = BuildHeader(y);
@@ -120,7 +120,7 @@ namespace SideSlide
             // the saved configuration instead of control defaults.
             SyncPreview();
 
-            int desiredHeight = y + S(14); // y is already in device pixels
+            int desiredHeight = y + S(10); // y is already in device pixels
             if (desiredHeight > maxHeight)
             {
                 AutoScroll = true;
@@ -160,6 +160,7 @@ namespace SideSlide
             config.Sensitivity = _tbSensitivity.Value / 100.0;
             config.EdgeWidth = _tbEdgeWidth.Value / 100.0;
             config.ActivationDistance = _tbActivation.Value / 100.0;
+            config.GestureZoneSize = _tbGestureZoneSize.Value / 100.0;
             config.OsdAtTop = _cmbPosition.SelectedIndex == 1;
             config.OsdDurationMs = SelectedOsdDurationMs;
             config.TopActionsEnabled = _chkTopActions.Checked;
@@ -287,32 +288,32 @@ namespace SideSlide
             subtitle.Location = new Point(S(63), y + S(24));
             Controls.Add(subtitle);
 
-            return y + S(46);
+            return y + S(44);
         }
 
         private int BuildPreview(int y)
         {
-            CardPanel card = MakeCard("Your touchpad", y, 102);
+            CardPanel card = MakeCard("Your touchpad", y, 96);
             _preview = new TouchpadPreview();
             _preview.SetScale(_scale);
-            _preview.Location = new Point(S(12), S(26));
-            _preview.Size = new Size(S(424), S(70));
+            _preview.Location = new Point(S(12), S(24));
+            _preview.Size = new Size(S(424), S(68));
             card.Controls.Add(_preview);
-            return y + S(102) + S(6);
+            return y + S(96) + S(4);
         }
 
         private int BuildControls(int y, AppConfig config)
         {
-            CardPanel card = MakeCard("Controls", y, 184);
+            CardPanel card = MakeCard("Controls", y, 190);
 
             _chkEnabled = MakeToggle("Enable edge sliders", S(26));
-            _chkSwap = MakeToggle("Swap sides (left = volume, right = brightness)", S(48));
-            _chkInvert = MakeToggle("Invert slide direction", S(70));
-            _chkPin = MakeToggle("Pin cursor while sliding", S(92));
-            _chkAdaptive = MakeToggle("Adaptive fine control (slow slides give finer steps)", S(114));
-            _chkMuteZero = MakeToggle("Mute audio when volume reaches 0%", S(136));
-            _chkAutoStart = MakeToggle("Start with Windows (sign-in)", S(158));
-            _chkShowGestureOverlay = MakeToggle("Show gesture zones on screen", S(180));
+            _chkSwap = MakeToggle("Swap sides (left = volume, right = brightness)", S(46));
+            _chkInvert = MakeToggle("Invert slide direction", S(66));
+            _chkPin = MakeToggle("Pin cursor while sliding", S(86));
+            _chkAdaptive = MakeToggle("Adaptive fine control (slow slides give finer steps)", S(106));
+            _chkMuteZero = MakeToggle("Mute audio when volume reaches 0%", S(126));
+            _chkAutoStart = MakeToggle("Start with Windows (sign-in)", S(146));
+            _chkShowGestureOverlay = MakeToggle("Show gesture zones on screen", S(166));
 
             _chkEnabled.Checked = config.Enabled;
             _chkSwap.Checked = config.SwapSides;
@@ -336,7 +337,7 @@ namespace SideSlide
             card.Controls.Add(_chkAutoStart);
             card.Controls.Add(_chkShowGestureOverlay);
 
-            return y + S(206) + S(6);
+            return y + S(190) + S(4);
         }
 
         private int BuildTopActions(int y, AppConfig config)
@@ -384,12 +385,12 @@ namespace SideSlide
             }
             UpdateTopActionControls();
 
-            return y + S(126) + S(6);
+            return y + S(126) + S(4);
         }
 
         private int BuildResponseAndOsd(int y, AppConfig config)
         {
-            CardPanel card = MakeCard("Touch response and on-screen display", y, 158);
+            CardPanel card = MakeCard("Touch response and on-screen display", y, 172);
 
             int sensitivityValue = (int)Math.Round(config.Sensitivity * 100.0);
             _tbSensitivity = MakeTrackBar(20, 300, 5, 25, sensitivityValue);
@@ -409,7 +410,7 @@ namespace SideSlide
             {
                 _lblEdgeWidth.Text = _tbEdgeWidth.Value + "%";
             };
-            AddRow(card, "Edge width", S(50), _tbEdgeWidth, _lblEdgeWidth);
+            AddRow(card, "Edge width", S(48), _tbEdgeWidth, _lblEdgeWidth);
 
             int activationValue = (int)Math.Round(config.ActivationDistance * 100.0);
             _tbActivation = MakeTrackBar(1, 8, 1, 2, activationValue);
@@ -419,7 +420,7 @@ namespace SideSlide
             {
                 _lblActivation.Text = _tbActivation.Value + "%";
             };
-            AddRow(card, "Start distance", S(74), _tbActivation, _lblActivation);
+            AddRow(card, "Start distance", S(70), _tbActivation, _lblActivation);
 
             int zoneSizeValue = (int)Math.Round(config.GestureZoneSize * 100.0);
             _tbGestureZoneSize = MakeTrackBar(50, 200, 5, 10, zoneSizeValue);
@@ -429,14 +430,14 @@ namespace SideSlide
             {
                 _lblGestureZoneSize.Text = _tbGestureZoneSize.Value + "%";
             };
-            AddRow(card, "Gesture zone size", S(98), _tbGestureZoneSize, _lblGestureZoneSize);
+            AddRow(card, "Gesture zone size", S(92), _tbGestureZoneSize, _lblGestureZoneSize);
 
             Label lblPosition = new Label();
             lblPosition.Text = "Position";
             lblPosition.AutoSize = true;
             lblPosition.BackColor = UiTheme.CardBackground;
             lblPosition.ForeColor = UiTheme.Body;
-            lblPosition.Location = new Point(S(14), S(106));
+            lblPosition.Location = new Point(S(14), S(120));
             card.Controls.Add(lblPosition);
 
             _cmbPosition = new ComboBox();
@@ -444,7 +445,7 @@ namespace SideSlide
             _cmbPosition.BackColor = UiTheme.CardBackground;
             _cmbPosition.Items.Add("Bottom");
             _cmbPosition.Items.Add("Top");
-            _cmbPosition.Location = new Point(S(110), S(100));
+            _cmbPosition.Location = new Point(S(110), S(114));
             _cmbPosition.Width = S(140);
             _cmbPosition.Height = S(24);
             _cmbPosition.SelectedIndex = config.OsdAtTop ? 1 : 0;
@@ -457,7 +458,7 @@ namespace SideSlide
             btnPreview.FlatAppearance.BorderSize = 1;
             btnPreview.BackColor = UiTheme.CardBackground;
             btnPreview.ForeColor = UiTheme.Body;
-            btnPreview.Location = new Point(S(340), S(100));
+            btnPreview.Location = new Point(S(340), S(114));
             btnPreview.Size = new Size(S(96), S(26));
             MakeRound(btnPreview, 6);
             btnPreview.Click += delegate
@@ -491,9 +492,9 @@ namespace SideSlide
                 }
                 _lblDuration.Text = FormatSeconds(snapped);
             };
-            AddRow(card, "Visible for", S(130), _tbDuration, _lblDuration);
+            AddRow(card, "Visible for", S(144), _tbDuration, _lblDuration);
 
-            return y + S(158) + S(6);
+            return y + S(172) + S(4);
         }
 
         private int BuildFooter(int y)
@@ -576,7 +577,7 @@ namespace SideSlide
             box.BackColor = UiTheme.CardBackground;
             box.ForeColor = UiTheme.Body;
             box.Location = new Point(S(14), top);
-            box.Size = new Size(S(420), S(22));
+            box.Size = new Size(S(420), S(20));
             return box;
         }
 
@@ -591,7 +592,7 @@ namespace SideSlide
             bar.SmallChange = smallChange;
             bar.LargeChange = largeChange;
             bar.BackColor = UiTheme.CardBackground;
-            bar.Size = new Size(S(224), S(24));
+            bar.Size = new Size(S(224), S(22));
             if (value < min) value = min;
             if (value > max) value = max;
             bar.Value = value;

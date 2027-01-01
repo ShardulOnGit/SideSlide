@@ -65,8 +65,8 @@ namespace SideSlide
 
             _settings = new GestureSettings();
             _settings.Sensitivity = _config.Sensitivity;
-            _settings.EdgeWidth = _config.EdgeWidth;
-            _settings.ActivationDistance = _config.ActivationDistance;
+            _settings.EdgeWidth = _config.EffectiveEdgeWidth;
+            _settings.ActivationDistance = _config.EffectiveActivationDistance;
             _settings.AdaptiveFine = _config.AdaptiveFine;
             _volume.MuteAtZero = _config.MuteAtZero;
             _osd.Configure(_config.OsdAtTop, _config.OsdDurationMs);
@@ -436,8 +436,8 @@ namespace SideSlide
         private void ApplySettings()
         {
             _settings.Sensitivity = _config.Sensitivity;
-            _settings.EdgeWidth = _config.EdgeWidth;
-            _settings.ActivationDistance = _config.ActivationDistance;
+            _settings.EdgeWidth = _config.EffectiveEdgeWidth;
+            _settings.ActivationDistance = _config.EffectiveActivationDistance;
             _settings.AdaptiveFine = _config.AdaptiveFine;
             _volume.MuteAtZero = _config.MuteAtZero;
             _osd.Configure(_config.OsdAtTop, _config.OsdDurationMs);

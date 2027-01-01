@@ -123,8 +123,12 @@ final class GestureManager {
         let screenWidth = NSScreen.main?.frame.width ?? 1920
         let screenHeight = NSScreen.main?.frame.height ?? 1080
 
-        // Determine zone: left edge, right edge, or top strip
-        let edgeThreshold = screenWidth * config.edgeWidth
+        // Determine zone: left edge, right edge, or top strip.
+        // Gesture zone size (0.5x-2.0x) scales edge width and start distance together.
+        let zoneScale = min(2.0, max(0.5, config.gestureZoneSize))
+        let effectiveEdgeWidth = min(0.5, max(0.01, config.edgeWidth * zoneScale))
+        let effectiveActivation = min(0.16, max(0.005, config.activationDistance * zoneScale))
+        let edgeThreshold = screenWidth * effectiveEdgeWidth
         let topThreshold = screenHeight * 0.05 // top 5%
 
         var zone: Zone = .none
@@ -144,7 +148,7 @@ final class GestureManager {
             zone: zone,
             startPoint: point,
             startTime: CACurrentMediaTime(),
-            activationDistance: screenHeight * config.activationDistance
+            activationDistance: screenHeight * effectiveActivation
         )
 
         // Haptic feedback: gesture zone detected

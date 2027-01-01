@@ -70,7 +70,7 @@ namespace SideSlide
         {
             _config = config;
             _swapSides = config.SwapSides;
-            _edgeWidth = config.EdgeWidth;
+            _edgeWidth = config.EffectiveEdgeWidth;
             _topActionsEnabled = config.TopActionsEnabled;
             UpdateLayout();
             PositionOverlay();
