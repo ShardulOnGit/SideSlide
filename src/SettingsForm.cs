@@ -655,7 +655,13 @@ namespace SideSlide
         internal static readonly Color Heading = Color.FromArgb(27, 42, 56);
         internal static readonly Color Body = Color.FromArgb(51, 65, 79);
         internal static readonly Color Muted = Color.FromArgb(107, 122, 137);
-        internal static readonly Color Accent = Color.FromArgb(15, 108, 189);
+        internal static readonly Color Midnight = Color.FromArgb(11, 20, 36);
+        internal static readonly Color DeepSlate = Color.FromArgb(20, 36, 63);
+        internal static readonly Color Sunbeam = Color.FromArgb(255, 190, 60);
+        internal static readonly Color Cyan = Color.FromArgb(76, 194, 255);
+        internal static readonly Color Azure = Color.FromArgb(46, 155, 255);
+        internal static readonly Color BrandBlue = Color.FromArgb(15, 108, 189);
+        internal static readonly Color Accent = BrandBlue;
         internal static readonly Color TrackBackground = Color.FromArgb(216, 223, 231);
         internal static readonly Color SwitchOff = Color.FromArgb(199, 208, 218);
     }
@@ -979,7 +985,12 @@ namespace SideSlide
         }
     }
 
-    /// <summary>The app's brand mark: a rounded tile with a simple touchpad glyph.</summary>
+    /// <summary>
+    /// The SideSlide brand mark: a touchpad seen from above. Deep-slate tile,
+    /// amber brightness rail on the left, cyan volume rail on the right, white
+    /// knobs, and the five-dot action strip along the top. Mirrors
+    /// assets/brand/logo-mark.svg (see docs/BRAND.md).
+    /// </summary>
     internal sealed class BrandTile : Panel
     {
         private float _scale = 1f;
@@ -993,36 +1004,62 @@ namespace SideSlide
 
         public void SetScale(float scale) { _scale = scale; Invalidate(); }
 
+        private static void FillRounded(Graphics g, Brush brush, float x, float y, float w, float h, float radius)
+        {
+            float d = radius * 2f;
+            using (GraphicsPath path = new GraphicsPath())
+            {
+                path.AddArc(x, y, d, d, 180f, 90f);
+                path.AddArc(x + w - d, y, d, d, 270f, 90f);
+                path.AddArc(x + w - d, y + h - d, d, d, 0f, 90f);
+                path.AddArc(x, y + h - d, d, d, 90f, 90f);
+                path.CloseFigure();
+                g.FillPath(brush, path);
+            }
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
-            int radius = (int)(9 * _scale);
-            Rectangle bounds = new Rectangle(0, 0, Width - 1, Height - 1);
-            using (GraphicsPath path = CardPanel.RoundedRect(bounds, radius))
-            using (LinearGradientBrush fill = new LinearGradientBrush(bounds,
-                Color.FromArgb(15, 108, 189), Color.FromArgb(76, 194, 255), 60.0f))
+            // Design in a 38-unit square and scale to the real control size.
+            float k = Width / 38f;
+            if (k <= 0f) return;
+            g.ScaleTransform(k, k);
+
+            using (GraphicsPath tile = CardPanel.RoundedRect(new Rectangle(0, 0, 37, 37), 8))
+            using (LinearGradientBrush fill = new LinearGradientBrush(new Rectangle(0, 0, 38, 38),
+                UiTheme.DeepSlate, UiTheme.Midnight, 125f))
             {
-                g.FillPath(fill, path);
+                g.FillPath(fill, tile);
             }
 
-            // Touchpad glyph: rounded pad with two edge bars and a top strip.
-            int px = (int)(9 * _scale);
-            int py = (int)(8 * _scale);
-            int pw = Width - px * 2;
-            int ph = Height - py * 2;
-            using (Pen pen = new Pen(Color.White, (int)Math.Max(1.0, 1.4 * _scale)))
+            using (SolidBrush amberTrack = new SolidBrush(Color.FromArgb(72, 255, 190, 60)))
+            using (SolidBrush cyanTrack = new SolidBrush(Color.FromArgb(64, 76, 194, 255)))
+            using (SolidBrush amberFill = new SolidBrush(UiTheme.Sunbeam))
+            using (SolidBrush cyanFill = new SolidBrush(UiTheme.Cyan))
+            using (SolidBrush knob = new SolidBrush(Color.FromArgb(248, 250, 253)))
+            using (SolidBrush paleDot = new SolidBrush(Color.FromArgb(232, 241, 255)))
+            using (SolidBrush cyanDot = new SolidBrush(Color.FromArgb(108, 212, 255)))
             {
-                Rectangle padRect = new Rectangle(px, py, pw, ph);
-                g.DrawRectangle(pen, padRect);
-                int barW = (int)(2.5 * _scale);
-                g.DrawLine(pen, px + barW + (int)(1 * _scale), py + (int)(3 * _scale),
-                    px + barW + (int)(1 * _scale), py + ph - (int)(3 * _scale));
-                g.DrawLine(pen, padRect.Right - barW - (int)(1 * _scale), py + (int)(3 * _scale),
-                    padRect.Right - barW - (int)(1 * _scale), py + ph - (int)(3 * _scale));
-                g.DrawLine(pen, px + (int)(4 * _scale), py + barW + (int)(1 * _scale),
-                    padRect.Right - (int)(4 * _scale), py + barW + (int)(1 * _scale));
+                // Tracks (dim) and active fills from each knob down.
+                FillRounded(g, amberTrack, 8.09f, 10.09f, 3.86f, 20.49f, 1.93f);
+                FillRounded(g, cyanTrack, 26.05f, 10.09f, 3.86f, 20.49f, 1.93f);
+                FillRounded(g, amberFill, 8.09f, 17.14f, 3.86f, 13.44f, 1.93f);
+                FillRounded(g, cyanFill, 26.05f, 22.27f, 3.86f, 8.31f, 1.93f);
+
+                // White knobs — where your finger meets the surface.
+                FillRounded(g, knob, 6.97f, 15.58f, 6.09f, 3.12f, 1.56f);
+                FillRounded(g, knob, 24.93f, 20.71f, 6.09f, 3.12f, 1.56f);
+
+                // Five-dot top action strip; the second dot is the active slot.
+                float[] centers = new float[] { 13.4f, 16.2f, 19.0f, 21.8f, 24.6f };
+                for (int i = 0; i < centers.Length; i++)
+                {
+                    g.FillEllipse(i == 1 ? cyanDot : paleDot, centers[i] - 0.8f, 6.6f, 1.6f, 1.6f);
+                }
             }
         }
     }

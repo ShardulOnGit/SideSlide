@@ -195,32 +195,50 @@ namespace SideSlide
         }
 
         // ---- Tray icon ----
+        // Draws the SideSlide brand mark at 32 px: dark rounded tile, amber
+        // brightness rail (left), cyan volume rail (right), white knobs and the
+        // five-dot action strip. Mirrors assets/brand/logo-mark.svg.
         private static Icon CreateAppIcon(out IntPtr handle, out Bitmap bitmap)
         {
             Bitmap bmp = new Bitmap(32, 32);
             using (Graphics g = Graphics.FromImage(bmp))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 g.Clear(Color.Transparent);
 
-                using (GraphicsPath path = RoundedRect(new Rectangle(1, 1, 30, 30), 8))
-                using (SolidBrush bg = new SolidBrush(Color.FromArgb(30, 30, 36)))
+                Rectangle tile = new Rectangle(1, 1, 30, 30);
+                using (GraphicsPath path = RoundedRect(tile, 8))
+                using (LinearGradientBrush bg = new LinearGradientBrush(tile,
+                    Color.FromArgb(20, 36, 63), Color.FromArgb(11, 20, 36), 125f))
                 {
                     g.FillPath(bg, path);
                 }
-                using (SolidBrush amber = new SolidBrush(Color.FromArgb(255, 190, 60)))
+
+                // Rail tracks (dim), then the active fills from each knob down.
+                using (SolidBrush amberTrack = new SolidBrush(Color.FromArgb(86, 255, 190, 60)))
+                using (SolidBrush cyanTrack = new SolidBrush(Color.FromArgb(78, 76, 194, 255)))
+                using (SolidBrush amberFill = new SolidBrush(Color.FromArgb(255, 190, 60)))
+                using (SolidBrush cyanFill = new SolidBrush(Color.FromArgb(76, 194, 255)))
+                using (SolidBrush knob = new SolidBrush(Color.FromArgb(248, 250, 253)))
+                using (SolidBrush paleDot = new SolidBrush(Color.FromArgb(232, 241, 255)))
+                using (SolidBrush cyanDot = new SolidBrush(Color.FromArgb(108, 212, 255)))
                 {
-                    g.FillRectangle(amber, 5, 7, 4, 18);
-                }
-                using (SolidBrush blue = new SolidBrush(Color.FromArgb(90, 170, 255)))
-                {
-                    g.FillRectangle(blue, 23, 7, 4, 18);
-                }
-                using (Pen line = new Pen(Color.White, 2f))
-                {
-                    g.DrawLine(line, 13, 10, 19, 10);
-                    g.DrawLine(line, 13, 16, 19, 16);
-                    g.DrawLine(line, 13, 22, 19, 22);
+                    FillRounded(g, amberTrack, 8.0f, 8.5f, 3.9f, 18.1f, 1.95f);
+                    FillRounded(g, cyanTrack, 20.1f, 8.5f, 3.9f, 18.1f, 1.95f);
+                    FillRounded(g, amberFill, 8.0f, 12.6f, 3.9f, 14.0f, 1.95f);
+                    FillRounded(g, cyanFill, 20.1f, 16.6f, 3.9f, 10.0f, 1.95f);
+
+                    // White knobs.
+                    FillRounded(g, knob, 6.8f, 11.0f, 6.2f, 3.2f, 1.6f);
+                    FillRounded(g, knob, 18.9f, 15.0f, 6.2f, 3.2f, 1.6f);
+
+                    // Five-dot top action strip; the second dot is the active slot.
+                    for (int i = 0; i < 5; i++)
+                    {
+                        float cx = 10.8f + i * 2.6f;
+                        g.FillEllipse(i == 1 ? cyanDot : paleDot, cx - 0.8f, 5.5f, 1.6f, 1.6f);
+                    }
                 }
             }
             handle = bmp.GetHicon();
@@ -238,6 +256,20 @@ namespace SideSlide
             path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
             path.CloseFigure();
             return path;
+        }
+
+        private static void FillRounded(Graphics g, Brush brush, float x, float y, float w, float h, float radius)
+        {
+            float d = radius * 2f;
+            using (GraphicsPath path = new GraphicsPath())
+            {
+                path.AddArc(x, y, d, d, 180f, 90f);
+                path.AddArc(x + w - d, y, d, d, 270f, 90f);
+                path.AddArc(x + w - d, y + h - d, d, d, 0f, 90f);
+                path.AddArc(x, y + h - d, d, d, 90f, 90f);
+                path.CloseFigure();
+                g.FillPath(brush, path);
+            }
         }
 
         // ---- Menu handlers ----

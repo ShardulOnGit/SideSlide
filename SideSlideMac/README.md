@@ -168,6 +168,10 @@ Sources/SideSlideMac/
 - **Global event tap / hotkey**: Requires Accessibility permission; fails silently if denied.
 - **Shortcuts.app**: Requires macOS 12+ and the `shortcuts` command-line tool.
 
+## Brand
+
+The app icon is generated from the SideSlide brand mark (`Resources/AppIcon.iconset`, compiled to `AppIcon.icns` by `build.sh`). The menu bar uses the system `touchpad.fill` SF Symbol as a template image so it adapts to light and dark menu bars. See [docs/BRAND.md](../docs/BRAND.md) for the palette, typography, logo usage, and asset index.
+
 ## License
 
 MIT — same as Windows SideSlide.
